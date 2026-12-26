@@ -1,6 +1,6 @@
 # Reuse the embedding model and RAG clients
 
-[Back to the roadmap](README.md) · In progress
+[Back to the roadmap](README.md) · Completed
 
 Load BGE once per FastAPI worker and reuse it for uploads and questions. Keep the library and message history available when Chroma or an AI provider is offline.
 
@@ -68,16 +68,25 @@ The same 11 requests returned 20 passages each. Each tracked constructor ran onc
 
 ## 4. Handle concurrency, recovery, and shutdown
 
-- [ ] Protect first use with one shared initialization task published before the first await on the application event loop. Run blocking constructors off the event loop. Simultaneous uploads and questions must share one initialization attempt.
-- [ ] Apply the configured initialization deadline to each waiter. Shield shared work from individual cancellations and timeouts. Keep track of work still running in a thread so a second request cannot start a duplicate load.
-- [ ] Publish only fully initialized resources. On failure, release partially created clients, clear the failed task, and allow the next request to retry. Keep the existing 503 response for unavailable search on questions.
-- [ ] On shutdown, stop new acquisitions, account for pending work, close owned clients exactly once, and release model references. Avoid initializing unused providers during cleanup. Verify that a second application lifespan starts with fresh resources.
+- [x] Protect first use with one shared initialization task published before the first await on the application event loop. Run blocking constructors off the event loop. Simultaneous uploads and questions must share one initialization attempt.
+- [x] Apply the configured initialization deadline to each waiter. Shield shared work from individual cancellations and timeouts. Keep track of work still running in a thread so a second request cannot start a duplicate load.
+- [x] Publish only fully initialized resources. On failure, release partially created clients, clear the failed task, and allow the next request to retry. Keep the existing 503 response for unavailable search on questions.
+- [x] On shutdown, stop new acquisitions, account for pending work, close owned clients exactly once, and release model references. Avoid initializing unused providers during cleanup. Verify that a second application lifespan starts with fresh resources.
 
 ## 5. Verify the result
 
-- [ ] Test simultaneous first requests for different books, cancellation of one waiter, initialization failure followed by recovery, and shutdown during initialization. Assert separate filters, results, and request IDs.
-- [ ] Verify that uploads and questions share the same model and collection. Use an isolated test collection for writes. Confirm that a warm request still sees a newly indexed book.
-- [ ] Repeat the baseline and record cold and median warm durations alongside constructor counts. Check that the model loads once and each required client initializes once per healthy worker.
-- [ ] Run the full suite with `RUN_POSTGRES_TESTS=1`, start FastAPI, and verify `GET /openapi.json`. Update the runtime documentation and mark the roadmap item complete after verification.
+- [x] Test simultaneous first requests for different books, cancellation of one waiter, initialization failure followed by recovery, and shutdown during initialization. Assert separate filters, results, and request IDs.
+- [x] Verify that uploads and questions share the same model and collection. Use an isolated test collection for writes. Confirm that a warm request still sees a newly indexed book.
+- [x] Repeat the baseline and record cold and median warm durations alongside constructor counts. Check that the model loads once and each required client initializes once per healthy worker.
+- [x] Run the full suite with `RUN_POSTGRES_TESTS=1`, start FastAPI, and verify `GET /openapi.json`. Update the runtime documentation and mark the roadmap item complete after verification.
 
 **Done when** repeated and concurrent requests reuse healthy resources, a failed initialization can recover, metadata and history work independently of RAG, and shutdown releases owned clients. The change requires no new database schema or reindexing.
+
+### Final verification (2026-12-27)
+
+- Full suite with PostgreSQL enabled returned 92 passed, with 15 warnings.
+- Concurrent requests, cancellation, failure recovery, shutdown, and request isolation passed the automated tests.
+- Two synthetic PDFs were uploaded through FastAPI into a unique collection on the local Chroma server. Each question retrieved the correct book, including the book uploaded after the resources were warm. BGE and Chroma were real. The relational repository and provider responses were mocked. Temporary files and the test collection were removed. The check exposed an open PDF handle, which was fixed and verified on a second run.
+- FastAPI lifespan startup and the OpenAPI endpoint succeeded.
+
+The final run of the same benchmark retrieved 20 passages per request. Cold initialization took 717.239 ms and cold retrieval took 464.037 ms. Warm medians were 0.0285 ms for resource acquisition and 71.956 ms for retrieval. All four constructor counts were one over 11 requests. Timings vary with machine load. The benchmark excludes real provider response times and database persistence.

@@ -32,7 +32,7 @@ For example, a search failure returns `{"detail":"Book search is temporarily una
 
 ## Resource lifetime
 
-Cohere and Claude initialize on their first respective calls. The worker reuses the clients until shutdown, when it closes the owned connections. Each request retains its own database session, filters, passages, and prompt. Restart the worker to apply configuration changes. Multiple workers each load a separate model.
+Cohere and Claude initialize on their first respective calls. The worker reuses the clients until shutdown, when it closes the owned connections. Each request retains its own database session, filters, passages, and prompt. Each initialization waiter has its own deadline. A canceled or timed-out waiter leaves the shared task running. Shutdown rejects new acquisitions, waits for pending initialization, and closes owned clients once. Concurrent shutdown callers await the same cleanup task. Restart the worker to apply configuration changes. Multiple workers each load a separate model.
 
 ## Timeouts and retries
 

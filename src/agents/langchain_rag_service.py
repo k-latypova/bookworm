@@ -389,12 +389,16 @@ class PDFDocumentLoader():
         :return: List of tuples containing chunks and their corresponding chapter information.
         """
         doc = pymupdf.open(file_path)
-        toc = doc.get_toc()
+        try:
+            toc = doc.get_toc()
+            total_pages = len(doc)
+        finally:
+            doc.close()
         loader = PyPDFLoader(file_path)
 
         documents = await loader.aload()
         chunks = self.text_splitter.split_documents(documents)
-        chapters_tree = self.__get_document_tree(toc, len(doc))
+        chapters_tree = self.__get_document_tree(toc, total_pages)
         cur_chapter_idx = 0
         i = 0
         first_chunk = True

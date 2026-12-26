@@ -240,3 +240,73 @@ async def test_concurrent_questions_share_clients_but_keep_context_separate():
                 assert f"passage {31 - book_id}" not in answer
     finally:
         await owner.aclose()
+
+
+@pytest.mark.asyncio
+async def test_shutdown_during_initialization_rejects_waiters_and_closes_once():
+    owner = RAGResources()
+    settings = Settings(_env_file=None, rag_init_timeout_seconds=10)
+    started = threading.Event()
+    release = threading.Event()
+    service = AsyncMock()
+    client = MagicMock()
+
+    def build(settings, resources):
+        started.set()
+        assert release.wait(5)
+        resources.embedding = object()
+        resources.client = client
+        return service
+
+    factory = MagicMock(side_effect=build)
+    waiter = asyncio.create_task(owner.get(factory, settings))
+    try:
+        assert await asyncio.to_thread(started.wait, 3)
+        shutdown = asyncio.create_task(owner.aclose())
+        await asyncio.sleep(0)
+        assert not shutdown.done()
+        with pytest.raises(SearchUnavailableError):
+            await owner.get(factory, settings)
+        shutdown.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await shutdown
+    finally:
+        release.set()
+        await owner.aclose()
+
+    with pytest.raises(SearchUnavailableError):
+        await waiter
+    factory.assert_called_once()
+    service.aclose.assert_awaited_once()
+    client.close.assert_called_once()
+    assert owner.embedding is None
+    assert owner.client is None
+
+
+@pytest.mark.asyncio
+async def test_failed_construction_closes_partial_client_and_retries():
+    owner = RAGResources()
+    settings = Settings(_env_file=None, chroma_host="localhost")
+    failed, healthy = MagicMock(), MagicMock()
+    with (
+        patch.object(deps.chromadb, "HttpClient", side_effect=[failed, healthy]),
+        patch.object(deps, "HuggingFaceEmbeddings") as embed,
+        patch.object(deps, "Chroma", side_effect=[ValueError("offline"), MagicMock()]),
+    ):
+        try:
+            with pytest.raises(SearchUnavailableError):
+                await owner.get(deps.RAGServiceFactory.create_langchain, settings)
+            failed.close.assert_called_once()
+            assert owner.client is None
+            service = await owner.get(deps.RAGServiceFactory.create_langchain, settings)
+            assert service.embedding_model is owner.embedding
+            assert owner.client is healthy
+            embed.assert_called_once()
+            assert "llm" not in vars(service)
+            assert "reranker" not in vars(service)
+        finally:
+            await owner.aclose()
+        healthy.close.assert_called_once()
+        failed.close.assert_called_once()
+        assert "llm" not in vars(service)
+        assert "reranker" not in vars(service)

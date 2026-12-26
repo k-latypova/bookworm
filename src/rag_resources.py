@@ -13,6 +13,7 @@ class RAGResources:
         self.client = None
         self._task = None
         self._closed = False
+        self._close_task = None
 
     async def get(self, factory, settings):
         if self._closed:
@@ -33,9 +34,12 @@ class RAGResources:
             trace.resource_access = access
         try:
             async with asyncio.timeout(settings.rag_init_timeout_seconds):
-                return await asyncio.shield(self._task)
+                service = await asyncio.shield(self._task)
         except TimeoutError as exc:
             raise SearchUnavailableError() from exc
+        if self._closed:
+            raise SearchUnavailableError()
+        return service
 
     def _clear_failure(self, task):
         if task.cancelled() or task.exception() is not None:
@@ -43,9 +47,12 @@ class RAGResources:
                 self._task = None
 
     async def aclose(self):
-        if self._closed:
-            return
-        self._closed = True
+        if self._close_task is None:
+            self._closed = True
+            self._close_task = asyncio.create_task(self._close(), context=Context())
+        await asyncio.shield(self._close_task)
+
+    async def _close(self):
         task, self._task = self._task, None
         try:
             if task is not None:
