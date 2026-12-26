@@ -4,6 +4,7 @@ Purpose: Help AI coding agents become productive quickly in this repository.
 
 ## Scope And Priority
 - This file applies to the whole repo.
+- Write all project plans, roadmaps, and implementation checklists in English, regardless of the conversation language.
 - Prefer linking to existing docs over repeating them.
 - Source docs to consult first:
   - [README.md](README.md)

@@ -9,11 +9,14 @@ class MessagesRepository:
     def __init__(self, db_session: AsyncSession):
         self.db_session = db_session
 
-    async def add_message(self, message: Message) -> Message:
-        self.db_session.add(message)
-        await self.db_session.commit()
-        await self.db_session.refresh(message)
-        return message
+    async def add_messages(self, messages: list[Message]) -> list[Message]:
+        try:
+            self.db_session.add_all(messages)
+            await self.db_session.commit()
+        except Exception:
+            await self.db_session.rollback()
+            raise
+        return messages
 
     async def get_message(self, message_id: int) -> Message:
         message = await self.db_session.get(Message, message_id)
@@ -30,7 +33,7 @@ class MessagesRepository:
         result = await self.db_session.scalars(
             select(Message)
             .where(Message.book_id == book_id)
-            .order_by(Message.created_at.asc())
+            .order_by(Message.created_at.asc(), Message.id.asc())
             .offset(offset)
             .limit(limit)
         )

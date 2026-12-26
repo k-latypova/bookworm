@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
 
+from src.controllers.message_contract import MESSAGE_RESPONSES
 from src.dependencies import get_messages_service
 from src.errors import BookNotFoundError, NoBookContextError
 from src.services.messages_service import MessagesService
@@ -13,7 +14,7 @@ from src.services.models import (
 router = APIRouter(prefix="/messages", tags=["messages"])
 
 
-@router.post("", response_model=list[MessageResponse])
+@router.post("", response_model=list[MessageResponse], openapi_extra={"responses": MESSAGE_RESPONSES})
 async def create_message(
     payload: MessageCreateModel,
     messages_service: MessagesService = Depends(get_messages_service),

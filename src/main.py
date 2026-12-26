@@ -5,6 +5,7 @@ from fastapi import FastAPI
 from llama_index.core import Settings
 
 from src.controllers.book_controller import router as book_router
+from src.controllers.message_contract import message_request_id
 from src.controllers.messages_controller import router as messages_router
 from src.db.session import init_db
 from src.settings import get_settings
@@ -24,5 +25,6 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title=settings.app_name, lifespan=lifespan)
+app.middleware("http")(message_request_id)
 app.include_router(book_router)
 app.include_router(messages_router)

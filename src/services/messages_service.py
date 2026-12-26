@@ -1,6 +1,5 @@
 from src.agents.langchain_rag_service import LangchainRAGService
 from src.db.book_repository import BooksRepository
-from src.errors import BookNotFoundError
 from src.db.message_repository import MessagesRepository
 from src.services.models import (
     MessageAuthor,
@@ -43,16 +42,14 @@ class MessagesService:
             text=message.text,
             author=MessageAuthor.USER.value,
         )
-        db_message = await self.repo.add_message(db_message)
 
         agent_message = Message(
             book_id=message.book_id,
             text=str(response),
             author=MessageAuthor.CHAT.value,
         )
-        agent_message = await self.repo.add_message(agent_message)
-
-        return [self._to_response(db_message), self._to_response(agent_message)]
+        saved = await self.repo.add_messages([db_message, agent_message])
+        return [self._to_response(item) for item in saved]
 
     async def get_messages(self, query: MessagesListQuery) -> MessagesListResponse:
         total_messages_num = await self.repo.get_total_number_of_messages_for_book(

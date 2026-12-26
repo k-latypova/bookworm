@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 import enum
 from typing import Literal
 
@@ -37,7 +37,7 @@ class BookListQuery(BaseModel):
 
 class MessageCreateModel(BaseModel):
     """Pydantic model for a user message based on the book"""
-    text: str
+    text: str = Field(pattern=r"\S", description="Question containing at least one non-whitespace character.")
     book_id: int
 
 class MessageResponse(BaseModel):

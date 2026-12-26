@@ -6,6 +6,7 @@ Work through the milestones in order. Check off each task once its behavior has 
 
 ## 1. Stabilize the backend
 
+- [ ] Implement [error handling and structured logging for POST /messages](message-errors-and-logging.md).
 - [ ] Verify the current upload, indexing, retrieval, and message history flow using a sample PDF and an isolated database and vector collection. Record any failures.
 - [ ] Pin runtime and test dependencies and verify installation in a clean Python environment.
 - [ ] Make Alembic create the schema on an empty PostgreSQL database. Test the upgrade path on a copy of existing data.
@@ -15,7 +16,8 @@ Work through the milestones in order. Check off each task once its behavior has 
 - [ ] Test PDFs without outlines, text before the first chapter, and chapters that share a page. Preserve text even when chapter information is missing.
 - [ ] Validate file type, size, and filename before saving uploads.
 - [ ] Track indexing status and support retries without duplicating chunks.
-- [ ] Allow messages longer than 1,000 characters in PostgreSQL and test saving a long answer.
+- [x] Allow messages longer than 1,000 characters in PostgreSQL and test saving a long answer.
+- [x] Save each question and answer in one transaction and verify rollback on failure.
 - [ ] Delete a book together with its file, vectors, and dependent messages.
 - [ ] Automate the upload-to-answer test with deterministic AI responses. Verify retrieval stays within the selected book.
 - [ ] Update the [setup guide](../../README.md), environment example, and verification script to match the active backend, API routes, and vector storage settings.
