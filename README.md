@@ -161,6 +161,8 @@ The server stores new vectors in the Docker volume `bookai_chroma_158`. The orig
 
 ### Diagnosing message requests
 
+See [message processing, errors, and logging](docs/message-processing.md) for the implemented request flow, error responses, timeouts, and log fields.
+
 Copy the `X-Request-ID` response header from `POST /messages` and search the server output for that UUID. The `bookworm.messages` logger emits JSON events. Each `stage_finished` event reports elapsed milliseconds. Search attempts are part of retrieval, so their times overlap the retrieval total. Reranking reports input and result counts.
 
 The final `request_finished` event includes the HTTP status, failure stage, error type, and persistence outcome. If `persistence` is `unknown`, check the book's history before retrying. The database may have committed the pair even though the client lost the acknowledgement.

@@ -1,0 +1,105 @@
+# Message processing, errors, and logging
+
+`POST /messages` accepts a book ID and a question. A successful response contains the saved user message followed by the assistant message. Both messages are committed in one database transaction.
+
+## Request flow
+
+1. Middleware generates a UUID before dependency resolution and returns it in the `X-Request-ID` response header.
+2. FastAPI validates the body. Missing, empty, and whitespace-only questions are rejected. Formatting in valid questions is preserved.
+3. The message service checks that the book exists in PostgreSQL.
+4. The service initializes RAG on demand. Reading history through `GET /messages` does not initialize RAG.
+5. Retrieval searches the selected book. Explicit chapter requests try chapter metadata and then the chapter prefix in older indexes, falling back to a search across the book.
+6. Cohere reranks the retrieved passages. Claude Haiku generates an answer from the selected context.
+7. The repository flushes and commits the question and answer together. The service returns both saved messages.
+
+Messages use PostgreSQL `TEXT`. The repository attempts rollback when saving fails. A failure during commit can leave its outcome unknown, even after a local rollback.
+
+## Error responses
+
+Application errors use a JSON object with a string `detail` field. Validation errors retain FastAPI's standard `detail` array. The middleware adds `X-Request-ID` to success and error responses for this endpoint. OpenAPI includes response schemas and examples.
+
+| Scenario | HTTP | Behavior |
+|---|---:|---|
+| Invalid or blank question | 422 | Retrieval and generation are skipped |
+| Book not found | 404 | RAG is not initialized |
+| No retrieved passages or no usable reranked context | 409 | Claude is not called |
+| Known Chroma connection or retrieval failure, including retrieval timeout | 503 | Downstream AI calls are skipped |
+| Known Cohere or Anthropic API error, or an empty generated answer | 502 | The pair is not saved |
+| Cohere or Anthropic timeout | 504 | The pair is not saved |
+| Database or unexpected application error | 500 | The client receives a generic message |
+
+For example, a search failure returns `{"detail":"Book search is temporarily unavailable."}`. Known SDK errors are translated into domain exceptions and mapped to HTTP errors by the controller. Unexpected exceptions are handled by middleware. Raw SDK and database exception messages are excluded from these client responses.
+
+## Timeouts and retries
+
+These settings can be overridden in `.env`.
+
+| Setting | Default seconds | Scope |
+|---|---:|---|
+| `RAG_INIT_TIMEOUT_SECONDS` | 120 | Waiting for model and Chroma initialization |
+| `RETRIEVAL_TIMEOUT_SECONDS` | 30 | Retrieval, including chapter fallbacks |
+| `COHERE_TIMEOUT_SECONDS` | 15 | Reranking |
+| `ANTHROPIC_TIMEOUT_SECONDS` | 60 | Generation |
+
+Cohere and Anthropic SDK retries are disabled. The application does not automatically retry the complete request after a write failure. Initialization and synchronous work dispatched to threads can continue in the background after the caller stops waiting.
+
+## Structured logs
+
+The `bookworm.messages` logger emits JSON. Request context is stored in a `ContextVar`, with a separate trace object for each request. Timings use `perf_counter()` and are reported in milliseconds.
+
+| Stage | Recorded information |
+|---|---|
+| `book_lookup` | Book lookup duration |
+| `rag_init` | Initialization duration |
+| `search_attempt` | Duration, search scope, and result count |
+| `retrieval` | Total retrieval duration and result count |
+| `reranking` | Duration, provider, input count, and result count |
+| `generation` | Duration and provider |
+| `persistence` | Duration of saving the pair |
+
+Each completed stage emits `stage_finished`. Search scopes are `chapter_number`, `chapter_prefix`, and `book`. Retrieval includes search attempts and query embedding time, so these durations overlap.
+
+One `request_finished` event records the HTTP status, total elapsed time, failure stage, exception type, provider, and persistence outcome. The book ID is included once the message service receives it. An illustrative timeout event follows.
+
+```json
+{
+  "event": "request_finished",
+  "request_id": "88ed3e75-76b9-4896-ae1c-7dc4cf384f1c",
+  "book_id": 15,
+  "status_code": 504,
+  "duration_ms": 30125,
+  "failed_stage": "generation",
+  "provider": "anthropic",
+  "error_type": "ProviderTimeoutError",
+  "persistence": "skipped"
+}
+```
+
+| Persistence outcome | Meaning |
+|---|---|
+| `skipped` | No save was attempted |
+| `committed` | The database acknowledged commit |
+| `rolled_back` | A failure before commit was followed by successful rollback |
+| `unknown` | Commit was attempted but its success was not confirmed |
+
+To diagnose a request, copy its `X-Request-ID` header and search the server output for that UUID. If persistence is `unknown`, inspect the book's history before retrying to avoid duplicate messages.
+
+The structured logger uses an allowlist of fields and records exception types without exception text or tracebacks. It does not record questions, answers, passages, authorization headers, or API keys. SQLAlchemy runs with `echo=False` and `hide_parameters=True`. These protections describe the application's configuration. Enabling verbose third-party logging requires checking what those libraries emit.
+
+## Implementation and verification
+
+- [Request middleware and OpenAPI contract](../src/controllers/message_contract.py)
+- [HTTP error mapping](../src/controllers/messages_controller.py)
+- [Request tracing and stage measurements](../src/message_logging.py)
+- [Message service](../src/services/messages_service.py) and [repository](../src/db/message_repository.py)
+- [RAG implementation](../src/agents/langchain_rag_service.py) and [dependency setup](../src/dependencies.py)
+- [Controller tests](../tests/test_messages_controller.py), [failure tests](../tests/test_message_failures.py), [logging tests](../tests/test_message_logging.py), and [persistence tests](../tests/test_messages.py)
+
+Tests cover HTTP responses, stopping the pipeline after failures, deadlines, request ID isolation, log contents, and persistence outcomes. Provider calls are mocked. PostgreSQL tests use temporary tables.
+
+Run the suite from PowerShell with PostgreSQL available.
+
+```powershell
+$env:RUN_POSTGRES_TESTS='1'
+venv\Scripts\python.exe -m pytest -q
+```
