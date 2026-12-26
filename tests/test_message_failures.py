@@ -47,6 +47,8 @@ def test_failure_stops_pipeline(client, stage, status, caplog):
         patch("src.dependencies.BooksRepository.get_book") as lookup,
         patch("src.dependencies.MessagesRepository.add_messages") as save,
         patch("src.dependencies.HuggingFaceEmbeddings") as embed,
+        patch("src.dependencies.chromadb.HttpClient"),
+        patch("src.dependencies.chromadb.PersistentClient"),
         patch("src.dependencies.Chroma", return_value=store) as chroma,
         patch("src.agents.langchain_rag_service.LangchainRAGService", return_value=rag),
         patch.object(type(rag.llm), "ainvoke", new_callable=AsyncMock) as generate,
@@ -104,7 +106,7 @@ def test_failure_stops_pipeline(client, stage, status, caplog):
 def test_history_does_not_initialize_rag(client):
     with (
         patch("src.dependencies.MessagesRepository.get_total_number_of_messages_for_book", return_value=0),
-        patch("src.dependencies.RAGServiceFactory.create") as factory,
+        patch("src.dependencies.RAGServiceFactory.create_langchain") as factory,
     ):
         result = client.get("/messages", params={"book_id": 15})
         assert result.status_code == 200

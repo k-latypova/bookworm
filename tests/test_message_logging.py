@@ -1,5 +1,6 @@
 ﻿import asyncio
 import json
+import threading
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -13,7 +14,9 @@ from src.agents.langchain_rag_service import LangchainRAGConfig, LangchainRAGSer
 from src.db.message_repository import MessagesRepository
 from src.dependencies import get_messages_service
 from src.main import app
-from src.message_logging import current_trace
+from src.errors import SearchUnavailableError
+from src.message_logging import current_trace, stage, trace_request
+from src.rag_resources import RAGResources
 from src.services.messages_service import MessagesService
 from src.settings import Settings
 
@@ -21,6 +24,45 @@ from src.settings import Settings
 def events(caplog, response):
     records = [json.loads(r.getMessage()) for r in caplog.records if r.name == "bookworm.messages"]
     return [r for r in records if r["request_id"] == response.headers["X-Request-ID"]]
+
+
+@pytest.mark.asyncio
+async def test_resource_access_is_local_to_each_request(caplog):
+    owner = RAGResources()
+    started = threading.Event()
+    release = threading.Event()
+    ids = {}
+
+    def build(settings, resources):
+        started.set()
+        assert release.wait(5)
+        return AsyncMock()
+
+    async def acquire(name, timeout=5):
+        with trace_request() as trace:
+            ids[name] = trace.request_id
+            with stage("rag_init"):
+                await owner.get(build, Settings(_env_file=None, rag_init_timeout_seconds=timeout))
+            trace.finish(200)
+
+    first = asyncio.create_task(acquire("first"))
+    try:
+        assert await asyncio.to_thread(started.wait, 3)
+        with pytest.raises(SearchUnavailableError):
+            await acquire("second", 0.01)
+    finally:
+        release.set()
+        await first
+    await acquire("third")
+    await owner.aclose()
+
+    records = [json.loads(r.getMessage()) for r in caplog.records if r.name == "bookworm.messages"]
+    init = {r["request_id"]: r for r in records if r.get("stage") == "rag_init"}
+    assert init[ids["first"]]["resource_access"] == "initialize"
+    assert init[ids["second"]]["resource_access"] == "wait"
+    assert init[ids["second"]]["error_type"] == "SearchUnavailableError"
+    assert init[ids["third"]]["resource_access"] == "reuse"
+    assert all("resource_access" not in r for r in records if r["event"] == "request_finished")
 
 
 @pytest.mark.asyncio

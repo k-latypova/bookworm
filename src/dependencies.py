@@ -2,6 +2,7 @@ import asyncio
 import os
 from enum import Enum
 
+import chromadb
 import httpx
 from chromadb.errors import ChromaError
 
@@ -22,7 +23,7 @@ from dotenv import load_dotenv
 
 from functools import lru_cache
 
-from fastapi import Depends
+from fastapi import Depends, Request
 from neo4j import Driver, GraphDatabase
 from llama_index.embeddings.huggingface import HuggingFaceEmbedding
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -51,23 +52,35 @@ class RAGBackend(str, Enum):
 
 class RAGServiceFactory:
     @staticmethod
-    def create(backend: RAGBackend, settings: Settings):
-        if backend == RAGBackend.LANGCHAIN:
-            from src.agents.langchain_rag_service import LangchainRAGConfig, LangchainRAGService
-            embedding_model = HuggingFaceEmbeddings(model_name="BAAI/bge-small-en-v1.5")
-            try:
-                vector_store = Chroma(
-                    collection_name=settings.vector_collection_name,
-                    host=settings.chroma_host,
-                    port=settings.chroma_port,
-                    persist_directory=None if settings.chroma_host else settings.vector_store_path,
-                    embedding_function=embedding_model,
-                )
-            except (ValueError, ChromaError, httpx.HTTPError, OSError) as exc:
-                # Chroma wraps connection failures in ValueError during startup.
-                raise SearchUnavailableError() from exc
-            return LangchainRAGService(LangchainRAGConfig(), vector_store, embedding_model, settings)
+    def create_langchain(settings, resources):
+        from src.agents.langchain_rag_service import LangchainRAGConfig, LangchainRAGService
 
+        if resources.embedding is None:
+            resources.embedding = HuggingFaceEmbeddings(model_name="BAAI/bge-small-en-v1.5")
+        client = None
+        try:
+            client = (
+                chromadb.HttpClient(host=settings.chroma_host, port=settings.chroma_port)
+                if settings.chroma_host
+                else chromadb.PersistentClient(path=settings.vector_store_path)
+            )
+            store = Chroma(
+                client=client,
+                collection_name=settings.vector_collection_name,
+                embedding_function=resources.embedding,
+            )
+            service = LangchainRAGService(LangchainRAGConfig(), store, resources.embedding, settings)
+        except (ValueError, ChromaError, httpx.HTTPError, OSError) as exc:
+            raise SearchUnavailableError() from exc
+        else:
+            resources.client = client
+            return service
+        finally:
+            if client is not None and resources.client is not client:
+                client.close()
+
+    @staticmethod
+    def create_llamaindex(settings: Settings):
         config = RAGConfig()
         config.vector_store_path = settings.vector_store_path
         config.collection_name = settings.vector_collection_name
@@ -112,28 +125,33 @@ def build_rag_pipeline() -> RAGPipeline:
     )
 
 
+def get_rag_accessor(request: Request, settings: Settings = Depends(get_settings)):
+    resources = request.app.state.rag_resources
+
+    async def acquire():
+        if RAGBackend(settings.rag_backend) == RAGBackend.LANGCHAIN:
+            return await resources.get(RAGServiceFactory.create_langchain, settings)
+        try:
+            async with asyncio.timeout(settings.rag_init_timeout_seconds):
+                return await asyncio.to_thread(RAGServiceFactory.create_llamaindex, settings)
+        except TimeoutError as exc:
+            raise SearchUnavailableError() from exc
+
+    return acquire
+
+
 def get_book_service(
     db: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
+    create_rag=Depends(get_rag_accessor),
 ) -> BookService:
-    repo = BooksRepository(db)
-    rag = RAGServiceFactory.create(RAGBackend(settings.rag_backend), settings)
-    return BookService(repo, settings, rag)
+    return BookService(BooksRepository(db), settings, create_rag)
 
 
 def get_messages_service(
     db: AsyncSession = Depends(get_db),
-    settings: Settings = Depends(get_settings),
+    create_rag=Depends(get_rag_accessor),
 ) -> MessagesService:
-    async def create_rag():
-        try:
-            async with asyncio.timeout(settings.rag_init_timeout_seconds):
-                return await asyncio.to_thread(
-                    RAGServiceFactory.create, RAGBackend(settings.rag_backend), settings
-                )
-        except TimeoutError as exc:
-            raise SearchUnavailableError() from exc
-
     return MessagesService(
         messages_repo=MessagesRepository(db),
         books_repo=BooksRepository(db),

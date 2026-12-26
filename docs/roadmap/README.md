@@ -11,7 +11,7 @@ Work through the milestones in order. Check off each task once its behavior has 
 - [ ] Pin runtime and test dependencies and verify installation in a clean Python environment.
 - [ ] Make Alembic create the schema on an empty PostgreSQL database. Test the upgrade path on a copy of existing data.
 - [ ] Standardize on the working LangChain path or make both backends implement `save_document` and `query`. Test every selectable backend.
-- [ ] Reuse embedding models and vector clients. Keep metadata and history requests independent of AI initialization.
+- [ ] [Reuse the embedding model and RAG clients](rag-resource-reuse.md). Keep metadata and history requests independent of AI initialization.
 - [ ] Align book pagination across the controller and service. Test the second page and invalid inputs.
 - [ ] Test PDFs without outlines, text before the first chapter, and chapters that share a page. Preserve text even when chapter information is missing.
 - [ ] Validate file type, size, and filename before saving uploads.

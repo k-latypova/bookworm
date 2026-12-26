@@ -23,6 +23,17 @@ from src.settings import Settings
 from src.errors import NoBookContextError, ProviderError, ProviderTimeoutError, SearchUnavailableError
 
 
+class AppChatAnthropic(ChatAnthropic):
+    """Own the async transport instead of borrowing LangChain's process-wide pool."""
+
+    @cached_property
+    def _async_client(self):
+        params = dict(self._client_params)
+        if self.anthropic_proxy:
+            params["http_client"] = anthropic.DefaultAsyncHttpxClient(proxy=self.anthropic_proxy)
+        return anthropic.AsyncClient(**params)
+
+
 class SingleAttemptCohereClient(cohere.ClientV2):
     """LangChain's reranker does not expose Cohere's per-request retry options."""
 
@@ -138,20 +149,40 @@ class LangchainRAGService:
     def reranker(self) -> CohereRerank:
         if not self.settings.COHERE_API_KEY:
             raise RuntimeError("COHERE_API_KEY is required for book questions")
-        return CohereRerank(
-            model=self.config.RERANKER_MODEL,
-            top_n=self.config.RERANKER_TOP_N,
-            client=SingleAttemptCohereClient(
-                api_key=self.settings.COHERE_API_KEY,
-                timeout=self.settings.cohere_timeout_seconds,
-            ),
-        )
+        transport = httpx.Client(timeout=self.settings.cohere_timeout_seconds)
+        try:
+            reranker = CohereRerank(
+                model=self.config.RERANKER_MODEL,
+                top_n=self.config.RERANKER_TOP_N,
+                client=SingleAttemptCohereClient(
+                    api_key=self.settings.COHERE_API_KEY,
+                    timeout=self.settings.cohere_timeout_seconds,
+                    httpx_client=transport,
+                ),
+            )
+        except Exception:
+            transport.close()
+            raise
+        self._cohere_transport = transport
+        return reranker
+
+    async def aclose(self):
+        # Reading the cached properties directly would initialize unused providers.
+        llm = vars(self).pop("llm", None)
+        transport = vars(self).pop("_cohere_transport", None)
+        vars(self).pop("reranker", None)
+        try:
+            if llm is not None and (client := vars(llm).get("_async_client")) is not None:
+                await client.close()
+        finally:
+            if transport is not None:
+                await asyncio.to_thread(transport.close)
 
     @cached_property
     def llm(self) -> ChatAnthropic:
         if not self.settings.ANTHROPIC_API_KEY:
             raise RuntimeError("ANTHROPIC_API_KEY is required for book questions")
-        return ChatAnthropic(
+        return AppChatAnthropic(
             model=self.settings.anthropic_model,
             api_key=self.settings.ANTHROPIC_API_KEY,
             max_tokens=2048,

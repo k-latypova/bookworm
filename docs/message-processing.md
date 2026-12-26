@@ -7,7 +7,7 @@
 1. Middleware generates a UUID before dependency resolution and returns it in the `X-Request-ID` response header.
 2. FastAPI validates the body. Missing, empty, and whitespace-only questions are rejected. Formatting in valid questions is preserved.
 3. The message service checks that the book exists in PostgreSQL.
-4. The service initializes RAG on demand. Reading history through `GET /messages` does not initialize RAG.
+4. The service acquires RAG resources on demand. Each FastAPI worker shares one [resource manager](../src/rag_resources.py) across uploads and questions. The first caller starts initialization and other callers wait for the same task. A Chroma connection failure leaves BGE available for the next attempt. Metadata and history requests skip initialization.
 5. Retrieval searches the selected book. Explicit chapter requests try chapter metadata and then the chapter prefix in older indexes, falling back to a search across the book.
 6. Cohere reranks the retrieved passages. Claude Haiku generates an answer from the selected context.
 7. The repository flushes and commits the question and answer together. The service returns both saved messages.
@@ -30,6 +30,10 @@ Application errors use a JSON object with a string `detail` field. Validation er
 
 For example, a search failure returns `{"detail":"Book search is temporarily unavailable."}`. Known SDK errors are translated into domain exceptions and mapped to HTTP errors by the controller. Unexpected exceptions are handled by middleware. Raw SDK and database exception messages are excluded from these client responses.
 
+## Resource lifetime
+
+Cohere and Claude initialize on their first respective calls. The worker reuses the clients until shutdown, when it closes the owned connections. Each request retains its own database session, filters, passages, and prompt. Restart the worker to apply configuration changes. Multiple workers each load a separate model.
+
 ## Timeouts and retries
 
 These settings can be overridden in `.env`.
@@ -50,12 +54,14 @@ The `bookworm.messages` logger emits JSON. Request context is stored in a `Conte
 | Stage | Recorded information |
 |---|---|
 | `book_lookup` | Book lookup duration |
-| `rag_init` | Initialization duration |
+| `rag_init` | Time to acquire RAG resources and the LangChain `resource_access` mode |
 | `search_attempt` | Duration, search scope, and result count |
 | `retrieval` | Total retrieval duration and result count |
 | `reranking` | Duration, provider, input count, and result count |
 | `generation` | Duration and provider |
 | `persistence` | Duration of saving the pair |
+
+For `rag_init`, `resource_access` records what the request found when it arrived. `initialize` starts a new initialization attempt, including a retry after failure. `wait` joins an attempt already in progress. `reuse` takes the ready service. A timed-out waiter still reports `wait` with its own `duration_ms` and `error_type`.
 
 Each completed stage emits `stage_finished`. Search scopes are `chapter_number`, `chapter_prefix`, and `book`. Retrieval includes search attempts and query embedding time, so these durations overlap.
 

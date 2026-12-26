@@ -1,6 +1,7 @@
 import logging
 import os
 import uuid
+from collections.abc import Awaitable, Callable
 
 import pypdf
 
@@ -8,7 +9,7 @@ from src.db.book_repository import BooksRepository
 from src.db.models import Book
 from src.errors import BookAssistantError
 from src.services.models import BookResponse, BookListQuery, BooksListResponse
-from src.services.rag_pipeline import RAGPipeline
+from src.agents.langchain_rag_service import LangchainRAGService
 from src.settings import Settings
 
 logger = logging.getLogger(__name__)
@@ -32,11 +33,11 @@ class BookService:
         self,
         repo: BooksRepository,
         settings: Settings,
-        rag_pipeline: RAGPipeline | None = None,
+        create_rag: Callable[[], Awaitable[LangchainRAGService]] | None = None,
     ):
         self.repo = repo
         self.settings = settings
-        self.rag_pipeline = rag_pipeline
+        self.create_rag = create_rag
 
     def _to_response(self, db_book: Book) -> BookResponse:
         return BookResponse(
@@ -83,6 +84,7 @@ class BookService:
         if not filename or not filename.strip():
             raise ValueError("Filename must not be empty")
 
+        rag_pipeline = await self.create_rag() if self.create_rag else None
         os.makedirs(self.settings.files_path, exist_ok=True)
         file_location = os.path.join(
             self.settings.files_path,
@@ -103,9 +105,9 @@ class BookService:
 
         db_book = await self.repo.add_book(book)
 
-        if self.rag_pipeline:
+        if rag_pipeline:
             try:
-                await self.rag_pipeline.save_document(
+                await rag_pipeline.save_document(
                     db_book.file_location,
                     book_id=db_book.id,
                 )

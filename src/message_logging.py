@@ -16,7 +16,7 @@ if not logger.hasHandlers():
 
 SAFE_FIELDS = frozenset({
     "status_code", "duration_ms", "failed_stage", "error_type", "provider",
-    "persistence", "stage", "scope", "input_count", "result_count",
+    "persistence", "stage", "scope", "input_count", "result_count", "resource_access",
 })
 
 
@@ -30,12 +30,15 @@ class RequestTrace:
     started: float = field(default_factory=perf_counter)
     book_id: int | None = None
     persistence: str = "skipped"
+    resource_access: str | None = None
     failed_stage: str | None = None
     error_type: str | None = None
     provider: str | None = None
 
     def emit(self, event, level=logging.INFO, **fields):
         record = {"event": event, "request_id": self.request_id, "book_id": self.book_id}
+        if fields.get("stage") == "rag_init" and self.resource_access is not None:
+            fields["resource_access"] = self.resource_access
         record.update((key, value) for key, value in fields.items() if key in SAFE_FIELDS)
         logger.log(level, json.dumps(record))
 
