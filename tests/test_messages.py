@@ -49,7 +49,7 @@ async def test_message_exchange_and_migration():
         async with AsyncSession(conn, expire_on_commit=False) as session:
             repo = MessagesRepository(session)
             rag = AsyncMock()
-            service = MessagesService(repo, AsyncMock(), rag)
+            service = MessagesService(repo, AsyncMock(), AsyncMock(return_value=rag))
             question = MessageCreateModel(book_id=15, text="Глава 1?")
             for size in (1001, 10000):
                 answer = "**Ответ**\n".ljust(size, "я")
@@ -82,7 +82,7 @@ async def test_exchange_uses_one_commit_and_rolls_back_on_failure():
     repo = MessagesRepository(session)
     rag = AsyncMock()
     rag.query.return_value = "answer"
-    service = MessagesService(repo, AsyncMock(), rag)
+    service = MessagesService(repo, AsyncMock(), AsyncMock(return_value=rag))
     with pytest.raises(RuntimeError, match="commit failed"):
         await service.process_new_message(MessageCreateModel(book_id=15, text="question"))
     session.add_all.assert_called_once()

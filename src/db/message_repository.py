@@ -3,6 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.models import Message
 from src.errors import MessageNotFoundError
+from src.message_logging import current_trace
 
 
 class MessagesRepository:
@@ -10,12 +11,23 @@ class MessagesRepository:
         self.db_session = db_session
 
     async def add_messages(self, messages: list[Message]) -> list[Message]:
+        trace = current_trace.get()
+        committing = False
         try:
             self.db_session.add_all(messages)
+            await self.db_session.flush()
+            # A lost commit acknowledgement cannot be resolved by a local rollback.
+            committing = True
+            if trace:
+                trace.persistence = "unknown"
             await self.db_session.commit()
         except Exception:
             await self.db_session.rollback()
+            if trace and not committing:
+                trace.persistence = "rolled_back"
             raise
+        if trace:
+            trace.persistence = "committed"
         return messages
 
     async def get_message(self, message_id: int) -> Message:

@@ -13,7 +13,7 @@ from src.settings import get_settings
 
 settings = get_settings()
 engine: AsyncEngine = create_async_engine(
-    settings.database_url, echo=False, future=True
+    settings.database_url, echo=False, hide_parameters=True, future=True
 )
 AsyncSessionLocal = async_sessionmaker(
     engine, class_=AsyncSession, expire_on_commit=False

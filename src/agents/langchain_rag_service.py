@@ -1,18 +1,34 @@
+import asyncio
 import os
 import re
 from collections import defaultdict
+from functools import cached_property
 from typing import Dict, List, Tuple
+
+import anthropic
+import cohere
+import httpx
+from chromadb.errors import ChromaError
+from cohere.core.api_error import ApiError
 from langchain_community.document_loaders import PyPDFLoader, Docx2txtLoader, UnstructuredHTMLLoader
 from langchain_text_splitters import RecursiveCharacterTextSplitter
-from functools import cached_property
 from langchain_anthropic import ChatAnthropic
 from langchain_cohere import CohereRerank
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import StrOutputParser
 import pymupdf
 
+from src.message_logging import stage
 from src.settings import Settings
-from src.errors import NoBookContextError
+from src.errors import NoBookContextError, ProviderError, ProviderTimeoutError, SearchUnavailableError
+
+
+class SingleAttemptCohereClient(cohere.ClientV2):
+    """LangChain's reranker does not expose Cohere's per-request retry options."""
+
+    def rerank(self, **kwargs):
+        options = kwargs.pop("request_options", None) or {}
+        return super().rerank(**kwargs, request_options={**options, "max_retries": 0})
 
 
 def _chapter_declared_in_chunk(chunk, chapter: dict) -> bool:
@@ -116,12 +132,20 @@ class LangchainRAGService:
         self.text_splitter = RecursiveCharacterTextSplitter(chunk_size=self.config.CHUNK_SIZE,
                                                        chunk_overlap=self.config.CHUNK_OVERLAP)
         self.settings = settings
-        self.reranker = CohereRerank(
-            model=config.RERANKER_MODEL,
-            top_n=config.RERANKER_TOP_N,
-            cohere_api_key=os.environ.get("COHERE_API_KEY"),
-        )
         self.embedding_model = embedding_model
+
+    @cached_property
+    def reranker(self) -> CohereRerank:
+        if not self.settings.COHERE_API_KEY:
+            raise RuntimeError("COHERE_API_KEY is required for book questions")
+        return CohereRerank(
+            model=self.config.RERANKER_MODEL,
+            top_n=self.config.RERANKER_TOP_N,
+            client=SingleAttemptCohereClient(
+                api_key=self.settings.COHERE_API_KEY,
+                timeout=self.settings.cohere_timeout_seconds,
+            ),
+        )
 
     @cached_property
     def llm(self) -> ChatAnthropic:
@@ -131,6 +155,8 @@ class LangchainRAGService:
             model=self.settings.anthropic_model,
             api_key=self.settings.ANTHROPIC_API_KEY,
             max_tokens=2048,
+            timeout=self.settings.anthropic_timeout_seconds,
+            max_retries=0,
         )
 
     @staticmethod
@@ -213,7 +239,13 @@ class LangchainRAGService:
         chunks = self.text_splitter.split_documents(documents)
         return chunks
 
-    async def query(self, query_str: str, book_id: int):
+    async def _search(self, query_str, options, scope):
+        with stage("search_attempt", scope=scope) as counts:
+            docs = await self.vector_store.as_retriever(search_kwargs=options).ainvoke(query_str)
+            counts.result_count = len(docs)
+            return docs
+
+    async def _retrieve(self, query_str: str, book_id: int):
         search = {"filter": {"book_id": book_id}, "k": self.config.RETRIEVAL_K}
         # Older indexes store the chapter number only in the embedding text prefix.
         match = re.search(r"\b(?:chapter\s+(\d+)|first\s+chapter)\b", query_str, re.I)
@@ -224,25 +256,54 @@ class LangchainRAGService:
                 **search,
                 "filter": {"$and": [{"book_id": book_id}, {"chapter_number": number}]},
             }
-            docs = await self.vector_store.as_retriever(search_kwargs=scoped).ainvoke(query_str)
+            docs = await self._search(query_str, scoped, "chapter_number")
             if not docs:
                 prefix = rf"(?i)^From chapter 'Chapter\s+{number}\b"
                 scoped = {**search, "where_document": {"$regex": prefix}}
-                docs = await self.vector_store.as_retriever(search_kwargs=scoped).ainvoke(query_str)
+                docs = await self._search(query_str, scoped, "chapter_prefix")
         if not docs:
-            docs = await self.vector_store.as_retriever(search_kwargs=search).ainvoke(query_str)
-        if not docs:
-            raise NoBookContextError(f"No passages found for book {book_id}. Check its index.")
-        docs = await self.reranker.acompress_documents(docs, query_str)
-        context = "\n\n".join(doc.page_content for doc in docs).strip()
-        if not context:
-            raise NoBookContextError(f"No usable passages returned for book {book_id}.")
+            docs = await self._search(query_str, search, "book")
+        return docs
 
-        prompt = ChatPromptTemplate.from_template(
-            "Answer the question based only on the following context:\n\n{context}\n\nQuestion: {question}"
-        )
-        chain = prompt | self.llm | StrOutputParser()
-        return await chain.ainvoke({"context": context, "question": query_str})
+    async def query(self, query_str: str, book_id: int) -> str:
+        with stage("retrieval") as counts:
+            try:
+                async with asyncio.timeout(self.settings.retrieval_timeout_seconds):
+                    docs = await self._retrieve(query_str, book_id)
+            except (ChromaError, httpx.HTTPError, OSError) as exc:
+                raise SearchUnavailableError() from exc
+            counts.result_count = len(docs)
+            if not docs:
+                raise NoBookContextError(f"No passages found for book {book_id}. Check its index.")
+        with stage("reranking", provider="cohere") as counts:
+            counts.input_count = len(docs)
+            try:
+                async with asyncio.timeout(self.settings.cohere_timeout_seconds):
+                    docs = await self.reranker.acompress_documents(docs, query_str)
+            except (TimeoutError, httpx.TimeoutException) as exc:
+                raise ProviderTimeoutError("cohere") from exc
+            except (ApiError, httpx.HTTPError) as exc:
+                raise ProviderError("cohere") from exc
+            counts.result_count = len(docs)
+            context = "\n\n".join(doc.page_content for doc in docs).strip()
+            if not context:
+                raise NoBookContextError(f"No usable passages returned for book {book_id}.")
+
+        with stage("generation", provider="anthropic"):
+            prompt = ChatPromptTemplate.from_template(
+                "Answer the question based only on the following context:\n\n{context}\n\nQuestion: {question}"
+            )
+            try:
+                async with asyncio.timeout(self.settings.anthropic_timeout_seconds):
+                    chain = prompt | self.llm | StrOutputParser()
+                    answer = await chain.ainvoke({"context": context, "question": query_str})
+            except (TimeoutError, anthropic.APITimeoutError, httpx.TimeoutException) as exc:
+                raise ProviderTimeoutError("anthropic") from exc
+            except (anthropic.APIError, httpx.HTTPError) as exc:
+                raise ProviderError("anthropic") from exc
+            if not answer or not answer.strip():
+                raise ProviderError("anthropic")
+            return answer
 
 
 class PDFDocumentLoader():

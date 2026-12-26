@@ -2,7 +2,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from src.controllers.message_contract import MESSAGE_RESPONSES
 from src.dependencies import get_messages_service
-from src.errors import BookNotFoundError, NoBookContextError
+from src.errors import (
+    BookNotFoundError, NoBookContextError, ProviderError, ProviderTimeoutError,
+    SearchUnavailableError,
+)
 from src.services.messages_service import MessagesService
 from src.services.models import (
     MessageCreateModel,
@@ -25,6 +28,12 @@ async def create_message(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except NoBookContextError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except SearchUnavailableError as exc:
+        raise HTTPException(status_code=503, detail="Book search is temporarily unavailable.") from exc
+    except ProviderTimeoutError as exc:
+        raise HTTPException(status_code=504, detail="The AI provider timed out.") from exc
+    except ProviderError as exc:
+        raise HTTPException(status_code=502, detail="Unable to generate an answer.") from exc
 
 
 @router.get("", response_model=MessagesListResponse)

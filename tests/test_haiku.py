@@ -1,4 +1,4 @@
-﻿from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from langchain_core.documents import Document
@@ -16,10 +16,10 @@ async def test_haiku_answers_from_reranked_passages(monkeypatch):
     store = MagicMock()
     docs = [Document(page_content="The ship is blue.")]
     store.as_retriever.return_value.ainvoke = AsyncMock(return_value=docs)
-    with patch("src.agents.langchain_rag_service.CohereRerank") as reranker:
-        rerank = AsyncMock(return_value=docs)
-        reranker.return_value.acompress_documents = rerank
-        service = LangchainRAGService(LangchainRAGConfig(), store, None, settings)
+    rerank = AsyncMock(return_value=docs)
+    service = LangchainRAGService(LangchainRAGConfig(), store, None, settings)
+    service.reranker = MagicMock(acompress_documents=rerank)
+    assert service.llm.max_retries == 0
     assert service.llm.model == "claude-haiku-5-5"
     with patch.object(type(service.llm), "ainvoke", new_callable=AsyncMock) as generate:
         generate.return_value = AIMessage(content="Blue.")
@@ -37,10 +37,9 @@ async def test_empty_context_skips_generation(empty_search):
     store = MagicMock()
     docs = [] if empty_search else [Document(page_content="A passage")]
     store.as_retriever.return_value.ainvoke = AsyncMock(return_value=docs)
-    with patch("src.agents.langchain_rag_service.CohereRerank") as reranker:
-        rerank = AsyncMock(return_value=[])
-        reranker.return_value.acompress_documents = rerank
-        service = LangchainRAGService(LangchainRAGConfig(), store, None, Settings(_env_file=None))
+    rerank = AsyncMock(return_value=[])
+    service = LangchainRAGService(LangchainRAGConfig(), store, None, Settings(_env_file=None))
+    service.reranker = MagicMock(acompress_documents=rerank)
     with pytest.raises(NoBookContextError, match="book 15"):
         await service.query("First chapter?", 15)
     assert rerank.await_count == int(not empty_search)
@@ -51,11 +50,11 @@ async def test_first_chapter_legacy_index_keeps_book_filter():
     from src.errors import NoBookContextError
 
     store = MagicMock()
+    rerank = AsyncMock(return_value=[])
     passage = Document(page_content="From chapter 'Chapter 1. Introduction'")
     store.as_retriever.return_value.ainvoke = AsyncMock(side_effect=[[], [passage]])
-    with patch("src.agents.langchain_rag_service.CohereRerank") as reranker:
-        reranker.return_value.acompress_documents = AsyncMock(return_value=[])
-        service = LangchainRAGService(LangchainRAGConfig(), store, None, Settings(_env_file=None))
+    service = LangchainRAGService(LangchainRAGConfig(), store, None, Settings(_env_file=None))
+    service.reranker = MagicMock(acompress_documents=rerank)
     with pytest.raises(NoBookContextError):
         await service.query("What is the main idea of the first chapter?", 15)
     options = store.as_retriever.call_args.kwargs["search_kwargs"]

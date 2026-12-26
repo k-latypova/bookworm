@@ -1,10 +1,8 @@
-import logging
-from uuid import uuid4
-
 from fastapi import Request
 from fastapi.responses import JSONResponse
 
-logger = logging.getLogger(__name__)
+from src.message_logging import trace_request
+
 REQUEST_ID = "X-Request-ID"
 INTERNAL_ERROR = "Unable to process the message."
 
@@ -13,15 +11,20 @@ async def message_request_id(request: Request, call_next):
     if request.method != "POST" or request.scope["path"] != "/messages":
         return await call_next(request)
 
-    request.state.request_id = str(uuid4())
-    try:
-        response = await call_next(request)
-    except Exception as exc:
-        logger.error("Message request failed request_id=%s error_type=%s",
-                     request.state.request_id, type(exc).__name__)
-        response = JSONResponse({"detail": INTERNAL_ERROR}, status_code=500)
-    response.headers[REQUEST_ID] = request.state.request_id
-    return response
+    with trace_request() as trace:
+        request.state.request_id = trace.request_id
+        status = 500
+        try:
+            response = await call_next(request)
+            status = response.status_code
+        except Exception as exc:
+            trace.failed_stage = trace.failed_stage or "request"
+            trace.error_type = trace.error_type or type(exc).__name__
+            response = JSONResponse({"detail": INTERNAL_ERROR}, status_code=500)
+        finally:
+            trace.finish(status)
+        response.headers[REQUEST_ID] = trace.request_id
+        return response
 
 
 def _response(description, example, *, error=False):

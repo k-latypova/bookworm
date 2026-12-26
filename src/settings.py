@@ -1,3 +1,4 @@
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -8,6 +9,10 @@ class Settings(BaseSettings):
     vector_store_path: str = "./vec_storage"
     chroma_host: str | None = None
     chroma_port: int = 8001
+    rag_init_timeout_seconds: float = Field(120, gt=0, allow_inf_nan=False)
+    retrieval_timeout_seconds: float = Field(30, gt=0, allow_inf_nan=False)
+    cohere_timeout_seconds: float = Field(15, gt=0, allow_inf_nan=False)
+    anthropic_timeout_seconds: float = Field(60, gt=0, allow_inf_nan=False)
     vector_collection_name: str = "books"
     HF_TOKEN: str | None = None
     ANTHROPIC_API_KEY: str | None = None

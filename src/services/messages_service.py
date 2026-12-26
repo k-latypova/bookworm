@@ -1,4 +1,8 @@
+from collections.abc import Awaitable, Callable
+
 from src.agents.langchain_rag_service import LangchainRAGService
+from src.errors import ProviderError
+from src.message_logging import current_trace, stage
 from src.db.book_repository import BooksRepository
 from src.db.message_repository import MessagesRepository
 from src.services.models import (
@@ -16,11 +20,11 @@ class MessagesService:
         self,
         messages_repo: MessagesRepository,
         books_repo: BooksRepository,
-        rag_service: LangchainRAGService,
+        create_rag: Callable[[], Awaitable[LangchainRAGService]],
     ):
         self.repo: MessagesRepository = messages_repo
         self.books_repo: BooksRepository = books_repo
-        self.rag_service = rag_service
+        self.create_rag = create_rag
 
     def _to_response(self, db_message: Message) -> MessageResponse:
         return MessageResponse(
@@ -34,8 +38,15 @@ class MessagesService:
     async def process_new_message(
         self, message: MessageCreateModel
     ) -> list[MessageResponse]:
-        await self.books_repo.get_book(message.book_id)
-        response = await self.rag_service.query(message.text, message.book_id)
+        if trace := current_trace.get():
+            trace.book_id = message.book_id
+        with stage("book_lookup"):
+            await self.books_repo.get_book(message.book_id)
+        with stage("rag_init"):
+            rag = await self.create_rag()
+        response = await rag.query(message.text, message.book_id)
+        if not response or not response.strip():
+            raise ProviderError("anthropic")
 
         db_message = Message(
             book_id=message.book_id,
@@ -45,10 +56,11 @@ class MessagesService:
 
         agent_message = Message(
             book_id=message.book_id,
-            text=str(response),
+            text=response,
             author=MessageAuthor.CHAT.value,
         )
-        saved = await self.repo.add_messages([db_message, agent_message])
+        with stage("persistence"):
+            saved = await self.repo.add_messages([db_message, agent_message])
         return [self._to_response(item) for item in saved]
 
     async def get_messages(self, query: MessagesListQuery) -> MessagesListResponse:

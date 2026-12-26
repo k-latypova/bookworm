@@ -159,6 +159,12 @@ CHROMA_PORT=8001
 
 The server stores new vectors in the Docker volume `bookai_chroma_158`. The original `vec_storage` directory is a separate snapshot. Back up the volume before removing it. Leave `CHROMA_HOST` unset for embedded storage.
 
+### Diagnosing message requests
+
+Copy the `X-Request-ID` response header from `POST /messages` and search the server output for that UUID. The `bookworm.messages` logger emits JSON events. Each `stage_finished` event reports elapsed milliseconds. Search attempts are part of retrieval, so their times overlap the retrieval total. Reranking reports input and result counts.
+
+The final `request_finished` event includes the HTTP status, failure stage, error type, and persistence outcome. If `persistence` is `unknown`, check the book's history before retrying. The database may have committed the pair even though the client lost the acknowledgement.
+
 ### Available Endpoints
 
 | Method | Path | Description |
@@ -176,6 +182,10 @@ All settings are managed via `src/settings.py` and can be overridden through env
 
 | Setting | Default | Description |
 |---|---|---|
+| `RAG_INIT_TIMEOUT_SECONDS` | `120` | Maximum wait for model and Chroma initialization on a question |
+| `RETRIEVAL_TIMEOUT_SECONDS` | `30` | Total wait for retrieval, including chapter fallbacks |
+| `COHERE_TIMEOUT_SECONDS` | `15` | Reranking timeout, SDK retries disabled |
+| `ANTHROPIC_TIMEOUT_SECONDS` | `60` | Answer generation timeout, SDK retries disabled |
 | `APP_NAME` | `BookWorm` | Application name shown in API docs |
 | `FILES_PATH` | `./books` | Directory where uploaded PDFs are stored |
 | `DATABASE_URL` | `postgresql+psycopg://...` | PostgreSQL connection string |

@@ -6,7 +6,7 @@ Work through the milestones in order. Check off each task once its behavior has 
 
 ## 1. Stabilize the backend
 
-- [ ] Implement [error handling and structured logging for POST /messages](message-errors-and-logging.md).
+- [x] Implement [error handling and structured logging for POST /messages](message-errors-and-logging.md).
 - [ ] Verify the current upload, indexing, retrieval, and message history flow using a sample PDF and an isolated database and vector collection. Record any failures.
 - [ ] Pin runtime and test dependencies and verify installation in a clean Python environment.
 - [ ] Make Alembic create the schema on an empty PostgreSQL database. Test the upgrade path on a copy of existing data.

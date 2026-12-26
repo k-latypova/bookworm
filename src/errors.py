@@ -10,3 +10,17 @@ class NoBookContextError(BookAssistantError):
 class MessageNotFoundError(BookAssistantError):
     pass
 
+
+class SearchUnavailableError(BookAssistantError):
+    pass
+
+
+class ProviderError(BookAssistantError):
+    def __init__(self, provider: str):
+        self.provider = provider
+        super().__init__(provider)
+
+
+class ProviderTimeoutError(ProviderError):
+    pass
+
