@@ -1,0 +1,13 @@
+llama-index
+llama-index-embeddings-huggingface
+chromadb
+fastapi
+sqlalchemy
+psycopg[binary]
+pydantic-settings
+pypdf
+uvicorn
+python-multipart
+langchain-cohere==0.6.0
+langchain-anthropic==1.4.6
+neo4j

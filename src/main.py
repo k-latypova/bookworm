@@ -1,0 +1,28 @@
+import os
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from llama_index.core import Settings
+
+from src.controllers.book_controller import router as book_router
+from src.controllers.messages_controller import router as messages_router
+from src.db.session import init_db
+from src.settings import get_settings
+from src.dependencies import _get_embeddings_model
+
+settings = get_settings()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    os.makedirs(settings.files_path, exist_ok=True)
+    os.makedirs(settings.vector_store_path, exist_ok=True)
+    if settings.rag_backend == "llamaindex":
+        Settings.embed_model = _get_embeddings_model()
+    #await init_db()
+    yield
+
+
+app = FastAPI(title=settings.app_name, lifespan=lifespan)
+app.include_router(book_router)
+app.include_router(messages_router)
