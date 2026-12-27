@@ -7,8 +7,7 @@ import pypdf
 
 from src.db.book_repository import BooksRepository
 from src.db.models import Book
-from src.errors import BookAssistantError
-from src.services.models import BookResponse, BookListQuery, BooksListResponse
+from src.services.models import BookResponse, BookListQuery, BooksListResponse, BookUploadResponse
 from src.agents.langchain_rag_service import LangchainRAGService
 from src.settings import Settings
 
@@ -80,11 +79,10 @@ class BookService:
         except Exception:
             logger.exception("Failed to extract PDF metadata from %s", file_location)
 
-    async def add_book(self, filename: str, content: bytes) -> BookResponse:
+    async def add_book(self, filename: str, content: bytes) -> BookUploadResponse:
         if not filename or not filename.strip():
             raise ValueError("Filename must not be empty")
 
-        rag_pipeline = await self.create_rag() if self.create_rag else None
         os.makedirs(self.settings.files_path, exist_ok=True)
         file_location = os.path.join(
             self.settings.files_path,
@@ -105,24 +103,24 @@ class BookService:
 
         db_book = await self.repo.add_book(book)
 
-        if rag_pipeline:
+        indexed = False
+        if self.create_rag:
             try:
+                rag_pipeline = await self.create_rag()
                 await rag_pipeline.save_document(
                     db_book.file_location,
                     book_id=db_book.id,
                 )
-            except Exception as exc:
+                indexed = True
+            except Exception:
                 logger.exception(
                     "RAG indexing failed for book id=%s path=%s",
                     db_book.id,
                     db_book.file_location,
                 )
-                raise BookAssistantError(
-                    f"Book saved (id={db_book.id}) but indexing failed: {exc}"
-                ) from exc
 
         book_response =  self._to_response(db_book)
-        return book_response
+        return BookUploadResponse(**book_response.model_dump(), indexed=indexed)
 
     async def get_book(self, book_id: int) -> BookResponse:
         db_book = await self.repo.get_book(book_id)

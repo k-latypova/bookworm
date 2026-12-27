@@ -6,7 +6,7 @@ from pydantic import BaseModel
 from src.dependencies import get_book_service
 from src.errors import BookAssistantError, BookNotFoundError
 from src.services.books_service import BookService
-from src.services.models import BookListQuery, BookResponse, BooksListResponse
+from src.services.models import BookListQuery, BookResponse, BooksListResponse, BookUploadResponse
 
 router = APIRouter(prefix="/books", tags=["books"])
 
@@ -22,7 +22,7 @@ class BookUpdateRequest(BaseModel):
     page_count: Optional[int] = None
 
 
-@router.post("/upload", response_model=BookResponse)
+@router.post("/upload", response_model=BookUploadResponse)
 async def upload_book(
     file: UploadFile = File(...),
     book_service: BookService = Depends(get_book_service),

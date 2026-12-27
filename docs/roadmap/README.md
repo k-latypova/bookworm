@@ -13,8 +13,8 @@ Work through the milestones in order. Check off each task once its behavior has 
 - [ ] Standardize on the working LangChain path or make both backends implement `save_document` and `query`. Test every selectable backend.
 - [x] [Reuse the embedding model and RAG clients](rag-resource-reuse.md). Keep metadata and history requests independent of AI initialization.
 - [x] Align book pagination across the controller and service. Test the second page and invalid inputs.
-- [ ] Test PDFs without outlines, text before the first chapter, and chapters that share a page. Preserve text even when chapter information is missing.
-- [ ] Validate file type, size, and filename before saving uploads.
+- [ ] [Fix PDF chapter traversal](pdf-chapter-traversal.md). Preserve text before the first chapter, without outlines, and on shared chapter pages.
+- [ ] [Validate file type, size, and filename before saving uploads](upload-validation.md).
 - [ ] Track indexing status and support retries without duplicating chunks.
 - [x] Allow messages longer than 1,000 characters in PostgreSQL and test saving a long answer.
 - [x] Save each question and answer in one transaction and verify rollback on failure.
@@ -38,6 +38,8 @@ Work through the milestones in order. Check off each task once its behavior has 
 **Milestone check** — A reader can verify an answer on the cited page and ask a follow-up without repeating the subject.
 
 ## 3. Build the reading interface
+
+See the [frontend implementation plan](frontend.md).
 
 - [ ] Build a library with uploads, indexing progress, retry, metadata editing, and deletion.
 - [ ] Add a PDF reader with chapter navigation and saved reading position.

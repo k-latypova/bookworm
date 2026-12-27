@@ -26,6 +26,9 @@ class BookResponse(BaseModel):
     updated_at: datetime
     file_location: str
 
+class BookUploadResponse(BookResponse):
+    indexed: bool
+
 class BookListQuery(BaseModel):
     """Pydantic model for querying paginated list of books"""
     page: int = Field(1, ge=1)

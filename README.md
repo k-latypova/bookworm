@@ -2,6 +2,10 @@
 
 [Roadmap and remaining work](docs/roadmap/README.md)
 
+### Local library interface
+
+Start the API on port 8000, then run `npm ci` and `npm run dev` from `frontend/` with Node.js 22.12 or later. Open the local URL printed by Vite. Its development proxy forwards `/api` requests to FastAPI. Set `BOOKWORM_API_URL` to use another backend address. Run `npm run build` for the type check and production bundle.
+
 BookWorm is a **RAG (Retrieval-Augmented Generation)** application that lets you upload PDF books and interact with them via an AI-powered chat interface. It uses vector embeddings to semantically index book content and an LLM agent to answer questions grounded in the uploaded material.
 
 ---
@@ -149,6 +153,8 @@ FastAPI automatically generates interactive API documentation. Once the server i
 | **OpenAPI JSON** | [`http://localhost:8000/openapi.json`](http://localhost:8000/openapi.json) | Raw OpenAPI 3.x schema (useful for code generation) |
 
 ### Using a local Chroma server with LangChain
+
+When the embedding model is already cached and Hugging Face is unreachable, start Uvicorn with `HF_HUB_OFFLINE=1` in its environment. A successful upload includes `indexed`. If it is false, the PDF and its library record were saved but indexing did not finish.
 
 If Windows Application Control blocks the embedded Chroma module, the API can connect to a Chroma server. For the existing local Docker container, start Docker Desktop and run `docker start bookai-chroma` before starting Uvicorn. Set these values in `.env` and restart the API.
 
