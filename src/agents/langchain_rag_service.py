@@ -248,12 +248,19 @@ class LangchainRAGService:
                 chapter_chunk_index[chapter_key] += 1
 
                 raw_text = chunk.page_content
-                chunk.metadata["chapter_path"] = chapter_path
+                # Chroma rejects empty metadata arrays. Unknown outline fields
+                # are omitted so these passages can still be indexed by book.
+                outline_metadata = {
+                    "chapter_path": chapter_path or None,
+                    "chapter_number": chapter_number,
+                    "chapter_title": chapter_title,
+                    "section_number": section_number,
+                    "section_title": section_title,
+                }
+                chunk.metadata.update(
+                    {key: value for key, value in outline_metadata.items() if value is not None}
+                )
                 chunk.metadata["book_title"] = book_title
-                chunk.metadata["chapter_number"] = chapter_number
-                chunk.metadata["chapter_title"] = chapter_title
-                chunk.metadata["section_number"] = section_number
-                chunk.metadata["section_title"] = section_title
                 chunk.metadata["chunk_index_in_chapter"] = chunk_index_in_chapter
                 chunk.metadata["raw_text"] = raw_text
                 chunk.page_content = self._build_embedding_text(raw_text, chapter_title, section_title)
@@ -343,41 +350,70 @@ class PDFDocumentLoader():
                                                        chunk_overlap=chunk_overlap)
     def __get_document_tree(self, toc, total_pages: int) -> List[Dict]:
         chapters = []
-        current_chapters = {}
-        prev_level = None
-        for i in toc:
-            level, name, page = i
+        ancestors = []
+        skipped_level = None
+        last_page = -1
+        for level, name, page in toc:
+            if skipped_level is not None and level > skipped_level:
+                continue
+            skipped_level = None
+            if (
+                type(page) is not int
+                or not 1 <= page <= total_pages
+                or page - 1 < last_page
+                or level < 1
+            ):
+                skipped_level = level
+                continue
+
             page = page - 1  # Convert to 0-based index
-
-            # Close all open chapters at deeper levels only when transitioning up
-            if prev_level is not None and prev_level > level:
-                for lvl in [lvl for lvl in current_chapters if lvl > level]:
-                    current_chapters[lvl]['end'] = page
-            prev_level = level
-
-            prev_chapter = current_chapters.get(level)
-            cur_chapter = {'level': level, 'name': name, 'start': page, 'children': []}
-            cur_upper_chapter = current_chapters.get(level - 1)
-            if cur_upper_chapter is not None:
-                cur_upper_chapter["children"].append(cur_chapter)
-            if prev_chapter is not None:
-                prev_chapter['end'] = page
-            current_chapters[level] = cur_chapter
+            # A node can only be attached to a valid parent in the current branch.
+            if level > len(ancestors) + 1:
+                skipped_level = level
+                continue
+            while len(ancestors) >= level:
+                ancestors.pop()["end"] = page
+            chapter = {"level": level, "name": name, "start": page, "children": []}
             if level == 1:
-                chapters.append(cur_chapter)
+                chapters.append(chapter)
+            else:
+                ancestors[-1]["children"].append(chapter)
+            ancestors.append(chapter)
+            last_page = page
 
-        # Propagate ends to chapters that still lack one (last chapter at each level)
-        def _close_chapter(node, fallback_end: int):
-            if 'end' not in node:
-                node['end'] = fallback_end
-            for child in node.get('children', []):
-                _close_chapter(child, node['end'])
-
-        book_last_page = total_pages - 1
-        for chapter in chapters:
-            _close_chapter(chapter, book_last_page)
+        # Only the final open branch extends to the end of the document.
+        for chapter in ancestors:
+            chapter["end"] = total_pages - 1
 
         return chapters
+
+    @staticmethod
+    def _chapter_path(chunk, siblings, cursors) -> List[str]:
+        """Track the active sibling at each level across consecutive chunks."""
+        page = chunk.metadata["page"]
+        key = id(siblings)
+        index = cursors.get(key, 0)
+        while index < len(siblings) and page > siblings[index]["end"]:
+            index += 1
+
+        # Several siblings may start on the same page. Advance only when
+        # a heading identifies the new sibling, or the previous range ends.
+        if index < len(siblings) and siblings[index]["start"] <= page:
+            for candidate in range(index + 1, len(siblings)):
+                next_chapter = siblings[candidate]
+                if next_chapter["start"] > page:
+                    break
+                if next_chapter["start"] == page and _chapter_declared_in_chunk(chunk, next_chapter):
+                    index = candidate
+
+        cursors[key] = index
+        if index == len(siblings) or page < siblings[index]["start"]:
+            return []
+        chapter = siblings[index]
+        path = [chapter["name"]]
+        if chapter["children"]:
+            path.extend(PDFDocumentLoader._chapter_path(chunk, chapter["children"], cursors))
+        return path
 
 
     async def process_chunks(self, file_path: str) -> List[Tuple]:
@@ -399,36 +435,14 @@ class PDFDocumentLoader():
         documents = await loader.aload()
         chunks = self.text_splitter.split_documents(documents)
         chapters_tree = self.__get_document_tree(toc, total_pages)
-        cur_chapter_idx = 0
-        i = 0
-        first_chunk = True
+        cursors = {}
         chunks_with_chapter_info = []
-        while i < len(chunks):
-            chunk = chunks[i]
-            cur_chapter = chapters_tree[cur_chapter_idx]
-            if cur_chapter['start'] <= chunk.metadata.get('page') <= cur_chapter['end']:
-                cur_node = cur_chapter
-                current_chapter_list = [cur_chapter['name']]
-                
-                while cur_node.get('children'):
-                    matched = False
-                    first_chunk_section = True
-                    for child in cur_node['children']:
-                        if _chunk_belongs_to_chapter(chunk, child, first_chunk_section):
-                            current_chapter_list.append(child['name'])
-                            cur_node = child
-                            matched = True
-                            break
-                        first_chunk_section = False
-                    if not matched:
-                        break
-                i += 1
-                chunks_with_chapter_info.append((chunk, current_chapter_list))
-                first_chunk = False
-                continue
-            else:
-                cur_chapter_idx += 1
-                continue
+        for chunk in chunks:
+            page = chunk.metadata.get("page")
+            chapter_path = []
+            if type(page) is int and 0 <= page < total_pages:
+                chapter_path = self._chapter_path(chunk, chapters_tree, cursors)
+            chunks_with_chapter_info.append((chunk, chapter_path))
 
         return chunks_with_chapter_info
                 

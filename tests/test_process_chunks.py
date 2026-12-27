@@ -192,7 +192,8 @@ class TestProcessChunks:
         loader = make_loader(chunks)
         p1, p2 = patch_io(toc)
         with p1, p2:
-            await loader.process_chunks("fake.pdf")
+            result = await loader.process_chunks("fake.pdf")
+        assert result == [(chunk, ["Chapter 1"]) for chunk in chunks]
 
     @pytest.mark.asyncio
     async def test_chunks_advance_through_multiple_chapters(self):
@@ -202,7 +203,82 @@ class TestProcessChunks:
         loader = make_loader(chunks)
         p1, p2 = patch_io(toc)
         with p1, p2:
-            await loader.process_chunks("fake.pdf")
+            result = await loader.process_chunks("fake.pdf")
+        assert result == [(chunks[0], ["Chapter 1"]), (chunks[1], ["Chapter 2"])]
+
+    @pytest.mark.asyncio
+    async def test_front_matter_before_first_chapter(self):
+        chunks = [
+            make_chunk(0, "Cover"),
+            make_chunk(1, "Abstract\nFirst chapter text"),
+            make_chunk(2, "More chapter text"),
+        ]
+        loader = make_loader(chunks)
+        p1, p2 = patch_io([(1, "Abstract", 2)])
+        with p1, p2:
+            result = await loader.process_chunks("fake.pdf")
+        assert result == [
+            (chunks[0], []),
+            (chunks[1], ["Abstract"]),
+            (chunks[2], ["Abstract"]),
+        ]
+
+    @pytest.mark.asyncio
+    async def test_document_without_outline(self):
+        chunks = [make_chunk(0, "Cover"), make_chunk(1, "Page text")]
+        loader = make_loader(chunks)
+        p1, p2 = patch_io([])
+        with p1, p2:
+            result = await loader.process_chunks("fake.pdf")
+        assert result == [(chunk, []) for chunk in chunks]
+
+    @pytest.mark.asyncio
+    async def test_exhausted_chapter_tree(self):
+        chunks = [make_chunk(0, "Chapter 1"), make_chunk(2, "Unassigned text")]
+        loader = make_loader(chunks)
+        p1, p2 = patch_io([(1, "Chapter 1", 1)])
+        # Simulate incomplete outline coverage within a readable PDF.
+        with p1, p2, patch.object(
+            loader, "_PDFDocumentLoader__get_document_tree",
+            return_value=[make_chapter("Chapter 1", 0, 1)],
+        ):
+            result = await loader.process_chunks("fake.pdf")
+        assert result == [(chunks[0], ["Chapter 1"]), (chunks[1], [])]
+
+    @pytest.mark.asyncio
+    async def test_invalid_page_metadata_preserves_text_and_cursor(self):
+        chunks = [
+            make_chunk(0, "Chapter 1"),
+            make_chunk("unknown", "Missing physical page"),
+            make_chunk(-1, "Negative page"),
+            make_chunk(100, "Page outside document"),
+            make_chunk(1, "Chapter content"),
+        ]
+        loader = make_loader(chunks)
+        p1, p2 = patch_io([(1, "Chapter 1", 1)])
+        with p1, p2:
+            result = await loader.process_chunks("fake.pdf")
+        assert result == [
+            (chunks[0], ["Chapter 1"]),
+            (chunks[1], []),
+            (chunks[2], []),
+            (chunks[3], []),
+            (chunks[4], ["Chapter 1"]),
+        ]
+
+    @pytest.mark.asyncio
+    async def test_unusable_outline_destinations_are_ignored(self):
+        chunks = [make_chunk(0, "Front matter"), make_chunk(1, "Chapter 1"), make_chunk(2, "Text")]
+        loader = make_loader(chunks)
+        toc = [
+            (1, "External link", -1),
+            (1, "Chapter 1", 2),
+            (1, "Invalid destination", 101),
+        ]
+        p1, p2 = patch_io(toc)
+        with p1, p2:
+            result = await loader.process_chunks("fake.pdf")
+        assert result == [(chunks[0], []), (chunks[1], ["Chapter 1"]), (chunks[2], ["Chapter 1"])]
 
     @pytest.mark.asyncio
     async def test_empty_chunk_list(self):
@@ -210,28 +286,31 @@ class TestProcessChunks:
         loader = make_loader([])
         p1, p2 = patch_io(toc)
         with p1, p2:
-            await loader.process_chunks("fake.pdf")
+            result = await loader.process_chunks("fake.pdf")
+        assert result == []
 
     @pytest.mark.asyncio
     async def test_boundary_start_page_with_title_declared(self):
-        # chunk lands on the start page of Chapter 1, title is its own line
+        # Chapter 1 starts at zero-based page 9, with its title on its own line.
         toc = [(1, "Chapter 1", 10), (1, "Chapter 2", 30)]
-        chunks = [make_chunk(10, "preamble\nChapter 1\nfirst content")]
+        chunks = [make_chunk(9, "preamble\nChapter 1\nfirst content")]
         loader = make_loader(chunks)
         p1, p2 = patch_io(toc)
         with p1, p2:
-            await loader.process_chunks("fake.pdf")
+            result = await loader.process_chunks("fake.pdf")
+        assert result == [(chunks[0], ["Chapter 1"])]
 
     @pytest.mark.asyncio
     async def test_boundary_page_advances_to_next_chapter(self):
-        # chunk(15) is on the end boundary of ch1 (no title) and the start
+        # Page index 14 is on the end boundary of ch1 and the start
         # boundary of ch2 (title declared) → must advance past ch1 to ch2
         toc = [(1, "Chapter 1", 10), (1, "Chapter 2", 15), (1, "Chapter 3", 30)]
-        chunks = [make_chunk(15, "Chapter 2\nopening paragraph")]
+        chunks = [make_chunk(14, "Chapter 2\nopening paragraph")]
         loader = make_loader(chunks)
         p1, p2 = patch_io(toc)
         with p1, p2:
-            await loader.process_chunks("fake.pdf")
+            result = await loader.process_chunks("fake.pdf")
+        assert result == [(chunks[0], ["Chapter 2"])]
 
     @pytest.mark.asyncio
     async def test_chunk_in_only_chapter(self):
@@ -240,7 +319,8 @@ class TestProcessChunks:
         loader = make_loader(chunks)
         p1, p2 = patch_io(toc)
         with p1, p2:
-            await loader.process_chunks("fake.pdf")
+            result = await loader.process_chunks("fake.pdf")
+        assert result == [(chunks[0], ["Only Chapter"])]
 
     @pytest.mark.asyncio
     async def test_nested_chapter_inner_loop(self):
@@ -256,18 +336,20 @@ class TestProcessChunks:
         loader = make_loader(chunks)
         p1, p2 = patch_io(toc)
         with p1, p2:
-            await loader.process_chunks("fake.pdf")
+            result = await loader.process_chunks("fake.pdf")
+        assert result == [(chunks[0], ["Chapter 1", "Section 1.1"])]
 
     @pytest.mark.asyncio
     async def test_chunk_on_shared_transition_page(self):
-        # Page 30 is end of ch1 and start of ch2.
+        # Page index 29 is end of ch1 and start of ch2.
         # Chunk carries ch2's title → should be assigned to ch2.
         toc = [(1, "Chapter 1", 10), (1, "Chapter 2", 30), (1, "Chapter 3", 50)]
-        chunks = [make_chunk(30, "Chapter 2\nopening content")]
+        chunks = [make_chunk(29, "Chapter 2\nopening content")]
         loader = make_loader(chunks)
         p1, p2 = patch_io(toc)
         with p1, p2:
-            await loader.process_chunks("fake.pdf")
+            result = await loader.process_chunks("fake.pdf")
+        assert result == [(chunks[0], ["Chapter 2"])]
 
     @pytest.mark.asyncio
     async def test_multiple_chunks_on_same_page(self):
@@ -277,7 +359,79 @@ class TestProcessChunks:
         loader = make_loader(chunks)
         p1, p2 = patch_io(toc)
         with p1, p2:
-            await loader.process_chunks("fake.pdf")
+            result = await loader.process_chunks("fake.pdf")
+        assert result == [(chunk, ["Chapter 1"]) for chunk in chunks]
+
+    @pytest.mark.asyncio
+    async def test_shared_page_transition_remains_active(self):
+        toc = [(1, "Chapter 1", 1), (1, "Chapter 2", 3)]
+        chunks = [
+            make_chunk(1, "Earlier text"),
+            make_chunk(2, "End of Chapter 1"),
+            make_chunk(2, "Chapter 2\nOpening paragraph"),
+            make_chunk(2, "Continuation without a heading"),
+            make_chunk(3, "Next page"),
+        ]
+        loader = make_loader(chunks)
+        p1, p2 = patch_io(toc)
+        with p1, p2:
+            result = await loader.process_chunks("fake.pdf")
+        assert result == [
+            (chunk, ["Chapter 1" if i < 2 else "Chapter 2"])
+            for i, chunk in enumerate(chunks)
+        ]
+
+    @pytest.mark.asyncio
+    async def test_shared_page_without_heading_keeps_previous_chapter(self):
+        toc = [(1, "Chapter 1", 1), (1, "Chapter 2", 3)]
+        chunks = [make_chunk(2, "Ambiguous text"), make_chunk(3, "Next page")]
+        loader = make_loader(chunks)
+        p1, p2 = patch_io(toc)
+        with p1, p2:
+            result = await loader.process_chunks("fake.pdf")
+        assert result == [(chunks[0], ["Chapter 1"]), (chunks[1], ["Chapter 2"])]
+
+    @pytest.mark.asyncio
+    async def test_nested_sections_share_page_and_keep_their_own_cursor(self):
+        toc = [
+            (1, "Chapter 1", 1),
+            (2, "Section 1.1", 2),
+            (3, "Topic A", 2),
+            (3, "Topic B", 3),
+            (2, "Section 1.2", 3),
+            (2, "Section 1.3", 3),
+            (1, "Chapter 2", 5),
+            (2, "Section 2.1", 5),
+        ]
+        chunks = [
+            make_chunk(0, "Chapter introduction"),
+            make_chunk(1, "Topic A\nFirst text"),
+            make_chunk(2, "Trailing text"),
+            make_chunk(2, "Topic B\nNew topic"),
+            make_chunk(2, "Topic continuation"),
+            make_chunk(2, "Section 1.2\nNew section"),
+            make_chunk(2, "Section 1.3\nNext section"),
+            make_chunk(2, "Section continuation"),
+            make_chunk(4, "Chapter 2\nSection 2.1\nOpening text"),
+            make_chunk(4, "New chapter continuation"),
+        ]
+        paths = [
+            ["Chapter 1"],
+            ["Chapter 1", "Section 1.1", "Topic A"],
+            ["Chapter 1", "Section 1.1", "Topic A"],
+            ["Chapter 1", "Section 1.1", "Topic B"],
+            ["Chapter 1", "Section 1.1", "Topic B"],
+            ["Chapter 1", "Section 1.2"],
+            ["Chapter 1", "Section 1.3"],
+            ["Chapter 1", "Section 1.3"],
+            ["Chapter 2", "Section 2.1"],
+            ["Chapter 2", "Section 2.1"],
+        ]
+        loader = make_loader(chunks)
+        p1, p2 = patch_io(toc)
+        with p1, p2:
+            result = await loader.process_chunks("fake.pdf")
+        assert result == list(zip(chunks, paths))
 
 
 # ── __get_document_tree end-assignment ────────────────────────────────────────
@@ -359,3 +513,33 @@ class TestGetDocumentTree:
         assert tree[0]["start"] == 0
         assert tree[0]["end"] == 10
         assert tree[1]["start"] == 10
+
+    def test_closed_descendants_keep_their_end_when_new_branch_opens(self):
+        toc = [
+            (1, "Chapter 1", 1),
+            (2, "Section 1.1", 2),
+            (3, "Topic 1", 3),
+            (2, "Section 1.2", 5),
+            (1, "Chapter 2", 10),
+            (2, "Section 2.1", 11),
+            (3, "Topic 2", 12),
+            (1, "Chapter 3", 15),
+        ]
+        tree = self._call(toc, total_pages=20)
+        assert tree[0]["children"][0]["end"] == 4
+        assert tree[0]["children"][0]["children"][0]["end"] == 4
+        assert tree[0]["children"][1]["end"] == 9
+        assert tree[1]["children"][0]["children"][0]["end"] == 14
+        assert tree[2]["end"] == 19
+
+    def test_invalid_parent_does_not_attach_children_to_previous_chapter(self):
+        toc = [
+            (1, "Chapter 1", 1),
+            (1, "External link", -1),
+            (2, "Unrelated section", 5),
+            (1, "Chapter 2", 10),
+        ]
+        tree = self._call(toc, total_pages=20)
+        assert tree[0]["children"] == []
+        assert tree[0]["end"] == 9
+        assert tree[1]["start"] == 9

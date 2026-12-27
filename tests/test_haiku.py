@@ -1,6 +1,7 @@
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+import pymupdf
 from langchain_core.documents import Document
 from langchain_core.messages import AIMessage
 
@@ -60,3 +61,49 @@ async def test_first_chapter_legacy_index_keeps_book_filter():
     options = store.as_retriever.call_args.kwargs["search_kwargs"]
     assert options["filter"] == {"book_id": 15}
     assert options["where_document"]["$regex"].endswith(r"1\b")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("with_outline", [False, True])
+async def test_index_pdf_with_unassigned_passages(tmp_path, with_outline):
+    path = tmp_path / "example.pdf"
+    with pymupdf.open() as pdf:
+        pdf.new_page().insert_text((72, 72), "Cover page")
+        pdf.new_page().insert_text((72, 72), "Chapter 1\nUseful content")
+        if with_outline:
+            pdf.set_toc([[1, "Chapter 1", 2]])
+        pdf.save(str(path))
+
+    store = MagicMock()
+    store.aadd_documents = AsyncMock()
+    service = LangchainRAGService(LangchainRAGConfig(), store, None, Settings(_env_file=None))
+    await service.save_document(str(path), 7)
+    docs = store.aadd_documents.await_args.args[0]
+    assert [doc.metadata["page"] for doc in docs] == [0, 1]
+    assert all(doc.metadata["book_id"] == 7 for doc in docs)
+    assert docs[0].metadata["raw_text"].strip() == "Cover page"
+    assert docs[0].page_content.startswith("From this book:")
+    outline_keys = {"chapter_path", "chapter_number", "chapter_title", "section_number", "section_title"}
+    assert not outline_keys.intersection(docs[0].metadata)
+    if with_outline:
+        assert docs[1].metadata["chapter_path"] == ["Chapter 1"]
+        assert docs[1].metadata["chapter_title"] == "Chapter 1"
+        assert docs[1].page_content.startswith("From chapter 'Chapter 1':")
+    else:
+        assert not outline_keys.intersection(docs[1].metadata)
+        assert docs[1].page_content.startswith("From this book:")
+
+
+@pytest.mark.asyncio
+async def test_chapter_query_falls_back_to_unassigned_passages():
+    store = MagicMock()
+    passage = Document(page_content="From this book:\n\nUseful text", metadata={"book_id": 7})
+    search = AsyncMock(side_effect=[[], [], [passage]])
+    store.as_retriever.return_value.ainvoke = search
+    service = LangchainRAGService(LangchainRAGConfig(), store, None, Settings(_env_file=None))
+    assert await service._retrieve("What is chapter 1 about?", 7) == [passage]
+    options = [call.kwargs["search_kwargs"] for call in store.as_retriever.call_args_list]
+    assert options[0]["filter"] == {"$and": [{"book_id": 7}, {"chapter_number": 1}]}
+    assert options[1]["filter"] == {"book_id": 7}
+    assert options[2]["filter"] == {"book_id": 7}
+    assert "where_document" not in options[2]
