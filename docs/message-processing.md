@@ -10,7 +10,7 @@
 4. The service acquires RAG resources on demand. Each FastAPI worker shares one [resource manager](../src/rag_resources.py) across uploads and questions. The first caller starts initialization and other callers wait for the same task. A Chroma connection failure leaves BGE available for the next attempt. Metadata and history requests skip initialization.
 5. If history is available, Claude Haiku rewrites the latest question into a standalone search query. The original question is used when history is empty or disabled.
 6. Retrieval searches the selected book using the search query. Explicit chapter references in the original question take precedence over those in the rewrite. Chapter retrieval tries metadata and then the chapter prefix in older indexes, falling back to a search across the book.
-7. Cohere reranks the retrieved passages using the search query. Claude Haiku generates an answer from the selected context and original question.
+7. Cohere reranks the retrieved passages using the search query. Claude Haiku receives the selected passages, the same history snapshot, the original question, and the interpreted query. Its system prompt instructs it to use history to resolve references and support factual claims with the retrieved passages.
 8. The repository flushes and commits the original question and answer together. The service returns both saved messages.
 
 Messages use PostgreSQL `TEXT`. The repository attempts rollback when saving fails. A failure during commit can leave its outcome unknown, even after a local rollback.
@@ -46,7 +46,7 @@ These settings can be overridden in `.env`.
 | `COHERE_TIMEOUT_SECONDS` | 15 | Reranking |
 | `ANTHROPIC_TIMEOUT_SECONDS` | 60 | Per call, including query rewriting and answer generation |
 
-History is limited by `CHAT_HISTORY_MAX_MESSAGES` (8 by default) and `CHAT_HISTORY_MAX_CHARS_PER_MESSAGE` (2000 by default). A zero message limit disables history. Follow-up queries with history make an additional Haiku call for rewriting.
+History is limited by `CHAT_HISTORY_MAX_MESSAGES` (8 by default) and `CHAT_HISTORY_MAX_CHARS_PER_MESSAGE` (2000 by default). A zero message limit disables history. Follow-up queries with history make an additional Haiku call for rewriting. The generation prompt uses the original question and the interpreted query as a hint. Both AI calls receive history as JSON containing each message's author and text. The history snapshot and prompts belong to the current request.
 
 Cohere and Anthropic SDK retries are disabled. The application does not automatically retry the complete request after a write failure. Initialization and synchronous work dispatched to threads can continue in the background after the caller stops waiting.
 

@@ -251,10 +251,14 @@ Use the same bounded history snapshot for rewriting and generation. Populate `qu
 
 Store only the original user message and the final assistant answer using the existing `add_messages()` transaction. Query rewrites are temporary derived values.
 
-- [ ] Replace the generation template and pass the new input fields.
-- [ ] Verify prompt content and distinct system and human roles through the mocked Haiku call.
-- [ ] Verify that historical assistant text is supplied as context and that the prompt instructs the model to ground factual claims in retrieved passages.
-- [ ] Verify the API returns and persists the original question and answer.
+- [x] Replace the generation template and pass the new input fields.
+- [x] Verify prompt content and distinct system and human roles through the mocked Haiku call.
+- [x] Verify that historical assistant text is supplied as context and that the prompt instructs the model to ground factual claims in retrieved passages.
+- [x] Verify the API returns and persists the original question and answer.
+
+**Implemented and verified.** Both prompt builders use the same JSON history representation. Generation includes the original question, interpreted query, and reranked passages, with instructions in a separate system message. Tests assert the exact serialized history, prompt roles, grounding instructions, original question, and distinct rewrite and generation token budgets. Concurrent requests sharing the same RAG instance were verified to keep their history and passages separate.
+
+All 133 tests passed with PostgreSQL enabled. Provider calls were mocked, so this verifies the prompt contract and orchestration. Live model answer quality remains for the retrieval evaluation task.
 
 ## 4. Integrate error handling and diagnostics
 
