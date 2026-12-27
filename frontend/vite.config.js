@@ -1,6 +1,13 @@
 import { defineConfig } from 'vite'
+import { viteStaticCopy } from 'vite-plugin-static-copy'
 
 export default defineConfig({
+  plugins: [viteStaticCopy({
+    targets: ['cmaps', 'standard_fonts', 'wasm'].map(name => ({
+      src: 'node_modules/pdfjs-dist/' + name,
+      dest: 'pdf-assets',
+    })),
+  })],
   server: {
     proxy: {
       '/api': {

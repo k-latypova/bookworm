@@ -48,3 +48,54 @@ dialog::backdrop { background: #24261f66 }
 dialog label { display: grid; gap: .2rem; margin: 1rem 0 }
 dialog input { width: 100%; padding: .5rem; border: 1px solid #aaa99d; border-radius: .3rem }
 footer { justify-content: flex-end; margin-top: 1.5rem }
+.card, .resume a { color: inherit; text-decoration: none }
+.resume { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; padding: 1.5rem; border: 1px solid #d6d3c7; border-radius: .6rem; background: #fffdf7 }
+.resume a { padding: .6rem 1rem; border-radius: .4rem; color: white }
+.edit { margin-top: .5rem; font-size: .85rem }
+.reader { height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; color: #edf2ee; background: #101c24 }
+.reader header { justify-content: space-between; font-size: 1rem; border-color: #394b50; background: #111e25; padding: .75rem 1.5rem }
+.reader header strong { flex: 1; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.reader a { color: #e4eee6 }
+.reader button, .reader select { color: #edf2ee; background: #202f32; border: 1px solid #718761; border-radius: .4rem; padding: .45rem .8rem }
+.reader button.active { background: #607a4d }
+.reader-body { display: flex; min-height: 0; min-width: 0; overflow: hidden }
+.paper-area { flex: 1; min-width: 0; overflow: auto; background: #101b24; padding-block: 1rem; scrollbar-gutter: stable }
+.reader .react-pdf__Page { width: fit-content; margin: auto; box-shadow: 0 2px 12px #0006 }
+.reader aside { flex: 0 0 min(23rem, 40vw); min-width: 0; min-height: 0; display: flex; flex-direction: column; background: #192830; border-right: 1px solid #394b50 }
+.outline-heading { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: 1rem; border-bottom: 1px solid #394b50 }
+.outline-heading h2 { font: 600 1.2rem/1.3 "Segoe UI", sans-serif; margin: 0 }
+.outline-heading button { border: 0; background: transparent; font-size: 1.5rem; line-height: 1 }
+.outline-list { overflow: auto; padding: .75rem 1rem; overflow-wrap: anywhere }
+.reader aside ul { display: block; list-style: none; padding-left: 1rem; margin: .25rem 0 }
+.reader aside .react-pdf__Outline > ul { padding-left: 0 }
+.reader aside li { margin: .35rem 0 }
+.reader aside a { text-decoration: none; display: inline-block; padding: .3rem .4rem; border-radius: .25rem }
+.reader aside a:hover, .reader aside a:focus-visible { background: #435b42 }
+.reader aside.discussion { flex-basis: min(25rem, 38vw); border-right: 0; border-left: 1px solid #394b50 }
+.reader aside.discussion[hidden] { display: none }
+.discussion-heading { display: flex; justify-content: space-between; align-items: center; padding: 1rem; border-bottom: 1px solid #394b50 }
+.discussion-heading h2 { font: 600 1.2rem/1.3 "Segoe UI", sans-serif; margin: 0 }
+.discussion-heading button { border: 0; background: transparent; font-size: 1.5rem; line-height: 1 }
+.discussion-messages { flex: 1; min-height: 0; overflow-y: auto; padding: 1rem; overflow-wrap: anywhere }
+.discussion-empty { color: #b7c7bc }
+.message { margin-bottom: 1rem; padding: .8rem 1rem; border: 1px solid #405155; border-radius: .7rem; background: #22343b }
+.message.user { background: #344a37; border-color: #50694b }
+.message-author { display: block; color: #bed0bd; font-size: .8rem; font-weight: 600 }
+.message p { margin: .4rem 0; white-space: pre-wrap }
+.message pre { overflow-x: auto; background: #101b24; padding: .7rem }
+.message code { font-family: Consolas, monospace }
+.message a { overflow-wrap: anywhere }
+.discussion-composer { display: grid; gap: .55rem; padding: 1rem; border-top: 1px solid #394b50 }
+.discussion-composer p { margin: 0 }
+.discussion-composer small { display: block; overflow-wrap: anywhere }
+.discussion-scope { color: #c9dbc6; font-size: .85rem }
+.discussion-composer label { font-size: .85rem }
+.discussion-composer textarea { resize: vertical; min-height: 5rem; max-height: 12rem; width: 100%; padding: .6rem; color: #edf2ee; background: #101c24; border: 1px solid #718761; border-radius: .4rem; font: inherit }
+.reader .send-question { justify-self: end; background: #607a4d }
+.reader footer { justify-content: center; margin: 0; padding: .5rem; border-top: 1px solid #394b50; background: #111e25 }
+@media (max-width: 650px) {
+  .reader header { padding: .5rem }
+  .reader aside { flex-basis: 45% }
+  .outline-heading, .outline-list { padding: .6rem }
+  .reader aside.discussion { flex-basis: 55% }
+}

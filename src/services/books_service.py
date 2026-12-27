@@ -2,11 +2,13 @@ import logging
 import os
 import uuid
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 
 import pypdf
 
 from src.db.book_repository import BooksRepository
 from src.db.models import Book
+from src.errors import BookNotFoundError
 from src.services.models import BookResponse, BookListQuery, BooksListResponse, BookUploadResponse
 from src.agents.langchain_rag_service import LangchainRAGService
 from src.settings import Settings
@@ -125,6 +127,14 @@ class BookService:
     async def get_book(self, book_id: int) -> BookResponse:
         db_book = await self.repo.get_book(book_id)
         return self._to_response(db_book)
+
+    async def get_pdf_path(self, book_id: int) -> Path:
+        book = await self.repo.get_book(book_id)
+        path = Path(book.file_location).resolve()
+        root = Path(self.settings.files_path).resolve()
+        if not path.is_relative_to(root) or path.suffix.lower() != ".pdf" or not path.is_file():
+            raise BookNotFoundError("PDF unavailable")
+        return path
 
     async def list_books(self, query: BookListQuery) -> BooksListResponse:
         total_books = await self.repo.get_total_number_of_books()

@@ -2,6 +2,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel
+from fastapi.responses import FileResponse
 
 from src.dependencies import get_book_service
 from src.errors import BookAssistantError, BookNotFoundError
@@ -51,6 +52,15 @@ async def get_book(
         return await book_service.get_book(book_id)
     except BookNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/{book_id}/pdf", response_class=FileResponse, responses={200: {"content": {"application/pdf": {}}}})
+async def read_pdf(book_id: int, book_service: BookService = Depends(get_book_service)):
+    try:
+        path = await book_service.get_pdf_path(book_id)
+    except BookNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return FileResponse(path, media_type="application/pdf", headers={"X-Content-Type-Options": "nosniff"})
 
 
 @router.get("/", response_model=BooksListResponse)

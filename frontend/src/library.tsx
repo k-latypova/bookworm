@@ -1,7 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query'
 import './library.css'
+import { readPosition } from './position'
+
+const Reader = lazy(() => import('./reader'))
 
 type Book = { id: number; title: string; author: string; page_count: number | null }
 type BookPage = { items: Book[]; pages_num: number; total_items: number }
@@ -38,6 +41,7 @@ function BookDetails({ book, close }: {book: Book; close: () => void}) {
       }
     }}>
       <h2>Карточка книги</h2>
+      <a href={'/books/' + book.id}>Открыть PDF</a>
       <label>Название<input value={title} onChange={e => setTitle(e.target.value)} /></label>
       <label>Автор<input value={author} onChange={e => setAuthor(e.target.value)} /></label>
       {book.page_count != null && <p>Страниц: {book.page_count}</p>}
@@ -49,6 +53,7 @@ function BookDetails({ book, close }: {book: Book; close: () => void}) {
 }
 
 function Library() {
+  const [recent] = useState(() => readPosition())
   const [page, setPage] = useState(1)
   const [selected, setSelected] = useState<Book | null>(null)
   const [status, setStatus] = useState('')
@@ -101,13 +106,17 @@ function Library() {
       {books.isPending && <p>Открываем библиотеку…</p>}
       {books.isError && <p role="alert">Не удалось загрузить список книг. <button onClick={() => books.refetch()}>Повторить</button></p>}
       {books.data && <>
+        {recent && books.data.total_items > 0 && <section className="resume">
+          <div><h2>{recent.title}</h2><span>Страница {recent.page} из {recent.pages}</span></div>
+          <a className="primary" href={'/books/' + recent.id}>Продолжить чтение</a>
+        </section>}
         {books.data.total_items === 0 ? <section className="empty"><h2>Ваша первая книга</h2>
           <p>Перетащите PDF сюда или нажмите «Загрузить PDF».</p></section>
           : <ul>{books.data.items.map(book => <li key={book.id}>
-            <button className="card" onClick={() => setSelected(book)}>
+            <a className="card" href={'/books/' + book.id}>
               <span className={'cover tone' + book.id % 4} aria-hidden="true">{bookTitle(book)}</span>
               <strong>{bookTitle(book)}</strong>{book.author && <small>{book.author}</small>}
-            </button></li>)}</ul>}
+            </a><button className="edit" onClick={() => setSelected(book)}>Изменить</button></li>)}</ul>}
       </>}
       {(page > 1 || (books.data?.pages_num ?? 0) > 1) && <nav aria-label="Страницы библиотеки">
         <button disabled={page === 1} onClick={() => setPage(page - 1)}>Назад</button>
@@ -120,4 +129,7 @@ function Library() {
 }
 
 const client = new QueryClient()
-createRoot(document.getElementById('root')!).render(<QueryClientProvider client={client}><Library /></QueryClientProvider>)
+const route = /^\/books\/(\d+)\/?$/.exec(location.pathname)
+createRoot(document.getElementById('root')!).render(<QueryClientProvider client={client}>
+  {route ? <Suspense fallback="Открываем книгу…"><Reader id={Number(route[1])} /></Suspense> : <Library />}
+</QueryClientProvider>)
