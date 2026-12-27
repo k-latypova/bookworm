@@ -70,6 +70,7 @@ def main():
         stack.enter_context(patch.object(rag.ChatAnthropic, "ainvoke", generate))
         stack.enter_context(patch.object(deps.BooksRepository, "get_book", return_value=None))
         stack.enter_context(patch.object(deps.MessagesRepository, "add_messages", save))
+        stack.enter_context(patch.object(deps.MessagesRepository, "get_recent_messages_by_book", return_value=[]))
         capture = Capture()
         logger.addHandler(capture)
         stack.callback(logger.removeHandler, capture)

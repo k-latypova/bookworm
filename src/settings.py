@@ -13,6 +13,8 @@ class Settings(BaseSettings):
     retrieval_timeout_seconds: float = Field(30, gt=0, allow_inf_nan=False)
     cohere_timeout_seconds: float = Field(15, gt=0, allow_inf_nan=False)
     anthropic_timeout_seconds: float = Field(60, gt=0, allow_inf_nan=False)
+    chat_history_max_messages: int = Field(8, ge=0)
+    chat_history_max_chars_per_message: int = Field(2000, gt=0)
     vector_collection_name: str = "books"
     HF_TOKEN: str | None = None
     ANTHROPIC_API_KEY: str | None = None

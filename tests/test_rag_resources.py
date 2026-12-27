@@ -41,6 +41,7 @@ def resources(tmp_path):
         patch.object(deps.BooksRepository, "update_book", return_value=book),
         patch.object(deps.BooksRepository, "add_book", return_value=book),
         patch.object(deps.MessagesRepository, "add_messages", side_effect=save),
+        patch.object(deps.MessagesRepository, "get_recent_messages_by_book", return_value=[]),
         patch.object(deps.MessagesRepository, "get_total_number_of_messages_for_book", return_value=0),
         patch.object(deps, "HuggingFaceEmbeddings") as embed,
         patch.object(deps.chromadb, "HttpClient"),

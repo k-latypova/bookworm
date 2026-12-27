@@ -6,6 +6,7 @@ from langchain_core.documents import Document
 from langchain_core.messages import AIMessage
 
 from src.agents.langchain_rag_service import LangchainRAGConfig, LangchainRAGService
+from src.services.models import ConversationMessage, MessageAuthor
 from src.settings import Settings
 
 
@@ -25,10 +26,49 @@ async def test_haiku_answers_from_reranked_passages(monkeypatch):
     with patch.object(type(service.llm), "ainvoke", new_callable=AsyncMock) as generate:
         generate.return_value = AIMessage(content="Blue.")
         assert await service.query("What color?", 7) == "Blue."
+    assert generate.await_count == 1
     rerank.assert_awaited_once_with(docs, "What color?")
     prompt = generate.await_args.args[0].to_string()
     assert "The ship is blue." in prompt
     assert "What color?" in prompt
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("question,rewritten,chapter", [
+    ("What are its limitations?", "What are the limitations of attention in chapter 3?", 3),
+    ("Explain chapter 4 instead", "Explain attention in chapter 3", 4),
+    ("What is replication?", "What is replication?", None),
+])
+async def test_history_rewrites_search_and_preserves_explicit_scope(question, rewritten, chapter):
+    history = [
+        ConversationMessage(author=MessageAuthor.USER, text="Explain attention in chapter 3."),
+        ConversationMessage(author=MessageAuthor.CHAT, text="Attention assigns weights."),
+    ]
+    docs = [Document(page_content="A selected passage.", metadata={"book_id": 7})]
+    store = MagicMock()
+    search = AsyncMock(side_effect=[[], [], docs] if chapter is not None else [docs])
+    store.as_retriever.return_value.ainvoke = search
+    rerank = AsyncMock(return_value=docs)
+    service = LangchainRAGService(
+        LangchainRAGConfig(), store, None, Settings(_env_file=None, ANTHROPIC_API_KEY="test-key")
+    )
+    service.reranker = MagicMock(acompress_documents=rerank)
+    with patch.object(type(service.llm), "ainvoke", new_callable=AsyncMock) as generate:
+        generate.side_effect = [AIMessage(content=f" {rewritten} "), AIMessage(content="Answer.")]
+        assert await service.query(question, 7, history=history) == "Answer."
+    assert generate.await_count == 2
+    rewrite_prompt, generation_prompt = [call.args[0].to_string() for call in generate.await_args_list]
+    assert all(message.text in rewrite_prompt for message in history)
+    assert question in rewrite_prompt and question in generation_prompt
+    assert generate.await_args_list[0].kwargs["max_tokens"] == 256
+    assert all(call.args == (rewritten,) for call in search.await_args_list)
+    rerank.assert_awaited_once_with(docs, rewritten)
+    options = [call.kwargs["search_kwargs"] for call in store.as_retriever.call_args_list]
+    if chapter is not None:
+        assert options[0]["filter"] == {"$and": [{"book_id": 7}, {"chapter_number": chapter}]}
+        assert options[1]["filter"] == {"book_id": 7}
+        assert options[1]["where_document"]["$regex"].endswith(rf"{chapter}\b")
+    assert options[-1]["filter"] == {"book_id": 7}
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("empty_search", [True, False])

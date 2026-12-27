@@ -151,9 +151,11 @@ def get_book_service(
 def get_messages_service(
     db: AsyncSession = Depends(get_db),
     create_rag=Depends(get_rag_accessor),
+    settings: Settings = Depends(get_settings),
 ) -> MessagesService:
     return MessagesService(
         messages_repo=MessagesRepository(db),
         books_repo=BooksRepository(db),
         create_rag=create_rag,
+        settings=settings,
     )

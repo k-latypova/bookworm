@@ -51,6 +51,19 @@ class MessagesRepository:
         )
         return list(result.all())
 
+    async def get_recent_messages_by_book(
+        self, book_id: int, limit: int
+    ) -> list[Message]:
+        if limit <= 0:
+            return []
+        result = await self.db_session.scalars(
+            select(Message)
+            .where(Message.book_id == book_id)
+            .order_by(Message.created_at.desc(), Message.id.desc())
+            .limit(limit)
+        )
+        return list(reversed(result.all()))
+
     async def update_message(self, message_id: int, **kwargs) -> Message:
         message = await self.get_message(message_id)
         for key, value in kwargs.items():

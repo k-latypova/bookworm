@@ -12,6 +12,7 @@ from langchain_core.messages import AIMessage
 
 from src.agents.langchain_rag_service import LangchainRAGConfig, LangchainRAGService
 from src.dependencies import get_db
+from src.db.models import Message
 from src.errors import BookNotFoundError, ProviderTimeoutError, SearchUnavailableError
 from src.main import app
 from src.settings import Settings
@@ -31,6 +32,7 @@ def client():
     ("invalid", 422), ("missing", 404), ("connect", 503), ("search", 503),
     ("empty_search", 409), ("cohere", 502), ("cohere_timeout", 504),
     ("anthropic", 502), ("anthropic_timeout", 504), ("blank_answer", 502),
+    ("rewrite_error", 502), ("rewrite_timeout", 504), ("blank_rewrite", 502),
     ("save", 500),
 ])
 def test_failure_stops_pipeline(client, stage, status, caplog):
@@ -46,6 +48,7 @@ def test_failure_stops_pipeline(client, stage, status, caplog):
     with (
         patch("src.dependencies.BooksRepository.get_book") as lookup,
         patch("src.dependencies.MessagesRepository.add_messages") as save,
+        patch("src.dependencies.MessagesRepository.get_recent_messages_by_book", return_value=[]) as history,
         patch("src.dependencies.HuggingFaceEmbeddings") as embed,
         patch("src.dependencies.chromadb.HttpClient"),
         patch("src.dependencies.chromadb.PersistentClient"),
@@ -71,6 +74,14 @@ def test_failure_stops_pipeline(client, stage, status, caplog):
             generate.side_effect = anthropic.APITimeoutError(request=request)
         elif stage == "blank_answer":
             generate.return_value = AIMessage(content="  ")
+        elif stage in {"rewrite_error", "rewrite_timeout", "blank_rewrite"}:
+            history.return_value = [Message(book_id=15, author="user", text="private history")]
+            if stage == "rewrite_error":
+                generate.side_effect = anthropic.APIConnectionError(request=request)
+            elif stage == "rewrite_timeout":
+                generate.side_effect = anthropic.APITimeoutError(request=request)
+            else:
+                generate.return_value = AIMessage(content="  ")
         elif stage == "save":
             generate.return_value = AIMessage(content="private answer")
             save.side_effect = RuntimeError("private diagnostic")
@@ -90,16 +101,23 @@ def test_failure_stops_pipeline(client, stage, status, caplog):
             "search": "retrieval", "empty_search": "retrieval", "cohere": "reranking",
             "cohere_timeout": "reranking", "anthropic": "generation",
             "anthropic_timeout": "generation", "blank_answer": "generation", "save": "persistence",
+            "rewrite_error": "query_rewrite", "rewrite_timeout": "query_rewrite",
+            "blank_rewrite": "query_rewrite",
         }[stage]
         if stage.endswith("_timeout"):
-            assert final["provider"] == stage.removesuffix("_timeout")
+            assert final["provider"] == ("anthropic" if stage == "rewrite_timeout" else stage.removesuffix("_timeout"))
+        if stage in {"rewrite_error", "rewrite_timeout", "blank_rewrite"}:
+            search.assert_not_awaited()
         if stage != "save":
             assert final["persistence"] == "skipped"
         assert embed.call_count == int(stage not in {"invalid", "missing"})
         assert rerank.await_count == int(stage in {
             "cohere", "cohere_timeout", "anthropic", "anthropic_timeout", "blank_answer", "save"
         })
-        assert generate.await_count == int(stage in {"anthropic", "anthropic_timeout", "blank_answer", "save"})
+        assert generate.await_count == int(stage in {
+            "anthropic", "anthropic_timeout", "blank_answer", "save",
+            "rewrite_error", "rewrite_timeout", "blank_rewrite",
+        })
         assert save.await_count == int(stage == "save")
 
 

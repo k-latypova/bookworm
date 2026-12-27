@@ -6,6 +6,7 @@ from src.message_logging import current_trace, stage
 from src.db.book_repository import BooksRepository
 from src.db.message_repository import MessagesRepository
 from src.services.models import (
+    ConversationMessage,
     MessageAuthor,
     MessageCreateModel,
     MessageResponse,
@@ -13,6 +14,7 @@ from src.services.models import (
     MessagesListResponse,
 )
 from src.db.models import Message
+from src.settings import Settings, get_settings
 
 
 class MessagesService:
@@ -21,10 +23,23 @@ class MessagesService:
         messages_repo: MessagesRepository,
         books_repo: BooksRepository,
         create_rag: Callable[[], Awaitable[LangchainRAGService]],
+        settings: Settings | None = None,
     ):
         self.repo: MessagesRepository = messages_repo
         self.books_repo: BooksRepository = books_repo
         self.create_rag = create_rag
+        self.settings = settings if settings is not None else get_settings()
+
+    async def get_recent_history(self, book_id: int) -> list[ConversationMessage]:
+        limit = self.settings.chat_history_max_messages
+        if limit == 0:
+            return []
+        messages = await self.repo.get_recent_messages_by_book(book_id, limit)
+        max_chars = self.settings.chat_history_max_chars_per_message
+        return [
+            ConversationMessage(author=MessageAuthor(message.author), text=message.text[:max_chars])
+            for message in messages
+        ]
 
     def _to_response(self, db_message: Message) -> MessageResponse:
         return MessageResponse(
@@ -42,9 +57,12 @@ class MessagesService:
             trace.book_id = message.book_id
         with stage("book_lookup"):
             await self.books_repo.get_book(message.book_id)
+        with stage("history_lookup") as counts:
+            history = await self.get_recent_history(message.book_id)
+            counts.result_count = len(history)
         with stage("rag_init"):
             rag = await self.create_rag()
-        response = await rag.query(message.text, message.book_id)
+        response = await rag.query(message.text, message.book_id, history=history)
         if not response or not response.strip():
             raise ProviderError("anthropic")
 

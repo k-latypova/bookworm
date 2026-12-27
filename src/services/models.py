@@ -11,6 +11,11 @@ class MessageAuthor(enum.Enum):
     USER = "user"
 
 
+class ConversationMessage(BaseModel):
+    author: MessageAuthor
+    text: str
+
+
 class BookResponse(BaseModel):
     """Pydantic model for returning book data after creation"""
     id: int

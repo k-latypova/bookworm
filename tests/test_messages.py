@@ -1,7 +1,7 @@
 ﻿import os
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from alembic.migration import MigrationContext
@@ -78,6 +78,8 @@ async def test_message_exchange_and_migration():
 @pytest.mark.asyncio
 async def test_exchange_uses_one_commit_and_rolls_back_on_failure():
     session = AsyncMock(spec=AsyncSession)
+    session.scalars.return_value = MagicMock()
+    session.scalars.return_value.all.return_value = []
     session.commit.side_effect = RuntimeError("commit failed")
     repo = MessagesRepository(session)
     rag = AsyncMock()

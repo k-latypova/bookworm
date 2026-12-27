@@ -73,6 +73,8 @@ async def test_concurrent_traces_and_persistence(caplog):
 
     def service():
         session = AsyncMock(spec=AsyncSession)
+        session.scalars.return_value = MagicMock()
+        session.scalars.return_value.all.return_value = []
         store = MagicMock()
         store.as_retriever.return_value.ainvoke = AsyncMock(side_effect=[[], [], docs])
         settings = Settings(_env_file=None, ANTHROPIC_API_KEY="secret token")
@@ -117,13 +119,14 @@ async def test_concurrent_traces_and_persistence(caplog):
         log = events(caplog, response)
         assert all(e["book_id"] == book and e["duration_ms"] >= 0 for e in log)
         assert [e.get("stage") for e in log[:-1]] == [
-            "book_lookup", "rag_init", "search_attempt", "search_attempt",
+            "book_lookup", "history_lookup", "rag_init", "search_attempt", "search_attempt",
             "search_attempt", "retrieval", "reranking", "generation", "persistence",
         ]
-        assert [(e["scope"], e["result_count"]) for e in log[2:5]] == [
+        assert [(e["scope"], e["result_count"]) for e in log[3:6]] == [
             ("chapter_number", 0), ("chapter_prefix", 0), ("book", 2)
         ]
-        assert (log[6]["input_count"], log[6]["result_count"]) == (2, 1)
+        assert log[1]["result_count"] == 0
+        assert (log[7]["input_count"], log[7]["result_count"]) == (2, 1)
         final = log[-1]
         assert final["event"] == "request_finished"
         assert final["status_code"] == response.status_code

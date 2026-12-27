@@ -6,11 +6,12 @@
 
 1. Middleware generates a UUID before dependency resolution and returns it in the `X-Request-ID` response header.
 2. FastAPI validates the body. Missing, empty, and whitespace-only questions are rejected. Formatting in valid questions is preserved.
-3. The message service checks that the book exists in PostgreSQL.
+3. The message service checks that the book exists in PostgreSQL and loads a bounded, chronological snapshot of its recent messages.
 4. The service acquires RAG resources on demand. Each FastAPI worker shares one [resource manager](../src/rag_resources.py) across uploads and questions. The first caller starts initialization and other callers wait for the same task. A Chroma connection failure leaves BGE available for the next attempt. Metadata and history requests skip initialization.
-5. Retrieval searches the selected book. Explicit chapter requests try chapter metadata and then the chapter prefix in older indexes, falling back to a search across the book.
-6. Cohere reranks the retrieved passages. Claude Haiku generates an answer from the selected context.
-7. The repository flushes and commits the question and answer together. The service returns both saved messages.
+5. If history is available, Claude Haiku rewrites the latest question into a standalone search query. The original question is used when history is empty or disabled.
+6. Retrieval searches the selected book using the search query. Explicit chapter references in the original question take precedence over those in the rewrite. Chapter retrieval tries metadata and then the chapter prefix in older indexes, falling back to a search across the book.
+7. Cohere reranks the retrieved passages using the search query. Claude Haiku generates an answer from the selected context and original question.
+8. The repository flushes and commits the original question and answer together. The service returns both saved messages.
 
 Messages use PostgreSQL `TEXT`. The repository attempts rollback when saving fails. A failure during commit can leave its outcome unknown, even after a local rollback.
 
@@ -22,9 +23,9 @@ Application errors use a JSON object with a string `detail` field. Validation er
 |---|---:|---|
 | Invalid or blank question | 422 | Retrieval and generation are skipped |
 | Book not found | 404 | RAG is not initialized |
-| No retrieved passages or no usable reranked context | 409 | Claude is not called |
+| No retrieved passages or no usable reranked context | 409 | Final answer generation is skipped |
 | Known Chroma connection or retrieval failure, including retrieval timeout | 503 | Downstream AI calls are skipped |
-| Known Cohere or Anthropic API error, or an empty generated answer | 502 | The pair is not saved |
+| Known Cohere or Anthropic API error, or an empty rewrite or answer | 502 | The pair is not saved |
 | Cohere or Anthropic timeout | 504 | The pair is not saved |
 | Database or unexpected application error | 500 | The client receives a generic message |
 
@@ -43,7 +44,9 @@ These settings can be overridden in `.env`.
 | `RAG_INIT_TIMEOUT_SECONDS` | 120 | Waiting for model and Chroma initialization |
 | `RETRIEVAL_TIMEOUT_SECONDS` | 30 | Retrieval, including chapter fallbacks |
 | `COHERE_TIMEOUT_SECONDS` | 15 | Reranking |
-| `ANTHROPIC_TIMEOUT_SECONDS` | 60 | Generation |
+| `ANTHROPIC_TIMEOUT_SECONDS` | 60 | Per call, including query rewriting and answer generation |
+
+History is limited by `CHAT_HISTORY_MAX_MESSAGES` (8 by default) and `CHAT_HISTORY_MAX_CHARS_PER_MESSAGE` (2000 by default). A zero message limit disables history. Follow-up queries with history make an additional Haiku call for rewriting.
 
 Cohere and Anthropic SDK retries are disabled. The application does not automatically retry the complete request after a write failure. Initialization and synchronous work dispatched to threads can continue in the background after the caller stops waiting.
 
@@ -54,7 +57,9 @@ The `bookworm.messages` logger emits JSON. Request context is stored in a `Conte
 | Stage | Recorded information |
 |---|---|
 | `book_lookup` | Book lookup duration |
+| `history_lookup` | History read duration and selected message count |
 | `rag_init` | Time to acquire RAG resources and the LangChain `resource_access` mode |
+| `query_rewrite` | Rewrite duration, provider, and history message count when applicable |
 | `search_attempt` | Duration, search scope, and result count |
 | `retrieval` | Total retrieval duration and result count |
 | `reranking` | Duration, provider, input count, and result count |
