@@ -2,6 +2,26 @@
 
 [Roadmap and remaining work](docs/roadmap/README.md)
 
+### Development commands
+
+Run `make help` from the repository root to list the available commands. The Makefile requires GNU Make. On Windows it uses `venv/Scripts/python.exe`, and on macOS/Linux it uses `venv/bin/python`. Activation of the virtual environment is optional when using these targets.
+
+| Command | Purpose |
+|---|---|
+| `make install` | Create the Python environment and install backend, test, migration, and frontend dependencies |
+| `make backend` | Start FastAPI on port 8000 with auto-reload |
+| `make frontend` | Start Vite in a second terminal |
+| `make build` | Type-check and build the frontend |
+| `make test` | Run tests with optional database and local RAG integration tests disabled |
+| `make test-postgres` | Include PostgreSQL tests using temporary tables |
+| `make test-integration` | Include PostgreSQL and real local BGE/Chroma integration tests with mocked AI providers |
+| `make migrate` / `make db-current` | Apply migrations or inspect the current database revision |
+| `make chroma-start` / `make chroma-stop` | Start or stop the existing `bookai-chroma` Docker container |
+
+PostgreSQL must be available for database tests. The RAG integration tests also need Chroma running and BGE weights already cached. Configure the application in `.env` before starting it or running migrations. `make install` uses the existing requirements file. Dependency completeness and version pinning remain tracked in the roadmap.
+
+For example, run `make test PYTEST_ARGS="tests/test_haiku.py -q"` to select tests. Use `make backend PORT=8002` to change the backend port, and set `BOOKWORM_API_URL` for the frontend proxy accordingly. Variables such as `VENV`, `PYTHON`, `SYSTEM_PYTHON`, `NPM`, and `CHROMA_CONTAINER` can also be overridden.
+
 ### Local library interface
 
 Start the API on port 8000, then run `npm ci` and `npm run dev` from `frontend/` with Node.js 22.12 or later. Open the local URL printed by Vite. Its development proxy forwards `/api` requests to FastAPI. Set `BOOKWORM_API_URL` to use another backend address. Run `npm run build` for the type check and production bundle.
@@ -193,12 +213,16 @@ All settings are managed via `src/settings.py` and can be overridden through env
 | `RAG_INIT_TIMEOUT_SECONDS` | `120` | Maximum wait for model and Chroma initialization on a question |
 | `RETRIEVAL_TIMEOUT_SECONDS` | `30` | Total wait for retrieval, including chapter fallbacks |
 | `COHERE_TIMEOUT_SECONDS` | `15` | Reranking timeout, SDK retries disabled |
-| `ANTHROPIC_TIMEOUT_SECONDS` | `60` | Answer generation timeout, SDK retries disabled |
+| `ANTHROPIC_TIMEOUT_SECONDS` | `60` | Timeout per rewrite or generation call, SDK retries disabled |
+| `CHAT_HISTORY_MAX_MESSAGES` | `8` | Latest messages included in conversation context. Zero disables history |
+| `CHAT_HISTORY_MAX_CHARS_PER_MESSAGE` | `2000` | Maximum characters per history message |
 | `APP_NAME` | `BookWorm` | Application name shown in API docs |
 | `FILES_PATH` | `./books` | Directory where uploaded PDFs are stored |
 | `DATABASE_URL` | `postgresql+psycopg://...` | PostgreSQL connection string |
 | `VECTOR_STORE_PATH` | `./vector_storage` | ChromaDB persistence directory |
 | `VECTOR_COLLECTION_NAME` | `books` | Name of the ChromaDB collection |
+
+See [message processing and conversation history](docs/message-processing.md) for the request flow, additional Haiku calls on follow-ups, and diagnostic logs.
 
 ---
 

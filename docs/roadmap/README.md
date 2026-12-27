@@ -27,7 +27,7 @@ Work through the milestones in order. Check off each task once its behavior has 
 ## 2. Make answers verifiable and conversational
 
 - [ ] Return citations with the supporting passage, PDF page, and available chapter and section titles.
-- [ ] [Use recent conversation history to resolve follow-up questions within the same book](conversational-memory.md).
+- [x] [Use recent conversation history to resolve follow-up questions within the same book](conversational-memory.md).
 - [ ] Support questions scoped to a chapter or section.
 - [ ] Tell the reader when the retrieved passages don't support an answer.
 - [ ] Build a small evaluation set with expected source pages, follow-ups, and unanswerable questions.

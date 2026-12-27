@@ -1,6 +1,6 @@
 # Conversational memory implementation plan
 
-[Back to the roadmap](README.md) · In progress
+[Back to the roadmap](README.md) · Completed
 
 Implement request-scoped conversation context for `POST /messages` using the existing PostgreSQL message history. The conversation is identified by `book_id`. Each request reads a bounded snapshot of committed messages, resolves references in the new question, retrieves relevant passages, and generates a grounded answer.
 
@@ -305,8 +305,8 @@ Extend the existing tests using mocked AI calls and real PostgreSQL temporary ta
 | `tests/test_haiku.py` | Empty history invokes Haiku once for generation. A follow-up invokes it once for rewriting and once for generation. Assert rewritten query reaches Chroma and Cohere, and original question plus history reach the generation prompt. |
 | `tests/test_haiku.py` | Explicit chapter in the current question overrides an inferred chapter. Empty scoped search falls back within the same book. |
 | `tests/test_message_failures.py` | Inject Anthropic API error, timeout, and blank rewrite output. Assert correct HTTP response, no retrieval or reranking, and no insert. |
-| `tests/test_message_logging.py` | Assert ordered stage events including history and rewrite, no text in logs, separate request IDs and history for concurrent requests. |
-| `tests/test_messages.py` | Save an exchange, create a fresh session/service, and verify that the persisted history is read. Assert original question remains stored. |
+| `tests/test_message_logging.py` | Assert ordered stage events and separate request IDs for concurrent requests. |
+| `tests/test_conversation_integration.py` | Verify upload, real retrieval, history and rewrite stages, original message persistence, book isolation, and history recovery after a fresh application lifespan. |
 
 Update existing mocked repository fixtures to supply empty history explicitly where their scenario represents a first question. This includes resource reuse tests and the benchmark script, preserving its original no-history measurement. Keep application tests independent of paid providers.
 
@@ -314,16 +314,26 @@ Update existing mocked repository fixtures to supply empty history explicitly wh
 
 Use an isolated PostgreSQL fixture and temporary Chroma collection with a synthetic book containing distinct topics. Submit a first question and then a follow-up with an ambiguous reference. Mock provider responses with a deterministic rewrite. Check retrieval filters, answer prompt, and the resulting four saved messages. Verify that a different book starts with an empty history. Repeat with a fresh application or service and confirm the conversation is reconstructed from PostgreSQL.
 
-Verify startup and OpenAPI, then run all tests.
+With PostgreSQL, the local HTTP Chroma server, and cached BGE weights available, run the full suite including the opt-in integration test.
 
 ```powershell
 $env:RUN_POSTGRES_TESTS='1'
+$env:RUN_RAG_INTEGRATION_TESTS='1'
+$env:HF_HUB_OFFLINE='1'
 venv\Scripts\python.exe -m pytest -q
 ```
 
-- [ ] Complete the test matrix and integration check.
-- [ ] Update [message processing documentation](../message-processing.md) with runtime flow, history settings, extra provider call, and log stages. Link from README configuration references.
-- [ ] Record verification results and mark the roadmap item complete.
+- [x] Complete the test matrix and integration check.
+- [x] Update [message processing documentation](../message-processing.md) with runtime flow, history settings, extra provider call, and log stages. Link from README configuration references.
+- [x] Record verification results and mark the roadmap item complete.
+
+### Results
+
+The full suite returned **134 passed** with PostgreSQL and the local RAG integration enabled. The integration test uploaded two synthetic PDFs into a unique Chroma collection and used real BGE embeddings and PostgreSQL temporary tables with independent identity columns. The first question used one mocked Haiku call and the follow-up used two. The retrieved passages stayed within the selected book, and the original question and answer were saved together.
+
+The second book started without history. A second FastAPI lifespan created a fresh resource manager and recovered the first book's four saved messages before answering another follow-up. After that exchange, six messages were stored for the first book and two for the second. Request logs confirmed the history counts and rewrite stage without exposing question text.
+
+The temporary PostgreSQL tables, uploaded test PDFs, and Chroma collection were cleaned up by the test. External AI responses were mocked, so this verification measures the application flow and prompt contract. Evaluation of live model answer quality remains a separate roadmap task.
 
 ## Acceptance criteria
 
