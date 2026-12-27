@@ -25,7 +25,7 @@ class BooksRepository:
 
     async def get_books(self, limit: int = 100, offset: int = 0) -> list[Book]:
         result = await self.db_session.scalars(
-            select(Book).order_by(Book.title).offset(offset).limit(limit)
+            select(Book).order_by(Book.title, Book.id).offset(offset).limit(limit)
         )
         return result.all()
 

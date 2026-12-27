@@ -1,6 +1,6 @@
 from typing import Optional
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel
 
 from src.dependencies import get_book_service
@@ -55,11 +55,11 @@ async def get_book(
 
 @router.get("/", response_model=BooksListResponse)
 async def list_books(
-    limit: int = 100,
-    offset: int = 0,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(10, ge=1),
     book_service: BookService = Depends(get_book_service),
 ):
-    return await book_service.list_books(BookListQuery(limit=limit, offset=offset))
+    return await book_service.list_books(BookListQuery(page=page, page_size=page_size))
 
 
 @router.patch("/{book_id}", response_model=BookResponse)

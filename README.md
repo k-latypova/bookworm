@@ -172,7 +172,7 @@ The final `request_finished` event includes the HTTP status, failure stage, erro
 | Method | Path | Description |
 |---|---|---|
 | `POST` | `/books/upload` | Upload a PDF book for indexing |
-| `GET` | `/books` | List all uploaded books (supports `limit` & `offset`) |
+| `GET` | `/books/` | List books with `page` (default 1) and `page_size` (default 10) |
 | `GET` | `/books/{book_id}` | Get metadata for a specific book |
 | `PATCH` | `/books/{book_id}` | Update book metadata (title, author, ISBN, etc.) |
 

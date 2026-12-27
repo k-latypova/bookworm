@@ -28,8 +28,8 @@ class BookResponse(BaseModel):
 
 class BookListQuery(BaseModel):
     """Pydantic model for querying paginated list of books"""
-    page: int = 1
-    page_size: int = 10
+    page: int = Field(1, ge=1)
+    page_size: int = Field(10, ge=1)
     sort_by: Literal["created_at", "title", "author" ] = "created_at"
     sort_reverse: bool = False
 
