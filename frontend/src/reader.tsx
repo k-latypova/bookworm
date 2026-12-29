@@ -82,7 +82,7 @@ export default function Reader({id}: {id: number}) {
             remember()
           }} />}
         </div>
-        {discussionOpened && <Discussion id={id} visible={discussion} close={() => setDiscussion(false)} />}
+        {discussionOpened && <Discussion id={id} visible={discussion} close={() => setDiscussion(false)} onSourcePage={target => { if (target >= 1 && target <= pages) go(target) }} />}
       </Document>
     {pages > 0 && <footer aria-label="Навигация по книге">
       <button disabled={page <= 1} onClick={() => go(page - 1)}>← Назад</button>

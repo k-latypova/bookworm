@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import Column, ForeignKey, Integer, String, Text, DateTime
+from sqlalchemy import Column, ForeignKey, Integer, String, Text, DateTime, JSON
 from sqlalchemy.ext.declarative import declarative_base
 import enum
 
@@ -42,6 +42,7 @@ class Message(Base):
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
     book_id = Column(Integer, ForeignKey("books.id"))
     text = Column(Text, nullable=False)
+    citations = Column(JSON, nullable=True)
     author = Column(String(50), nullable=False)
     created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
     updated_at = Column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)

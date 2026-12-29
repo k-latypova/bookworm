@@ -49,9 +49,13 @@ def _response(description, example, *, error=False):
 MESSAGE_RESPONSES = {
     "200": _response("Question and answer saved together", [
         {"id": 1, "book_id": 15, "author": "user", "text": "What is replication?",
-         "created_at": "2026-01-01T12:00:00Z"},
-        {"id": 2, "book_id": 15, "author": "chat", "text": "Replication keeps copies of data on multiple nodes.",
-         "created_at": "2026-01-01T12:00:01Z"},
+         "created_at": "2026-01-01T12:00:00Z", "citations": []},
+        {"id": 2, "book_id": 15, "author": "chat", "text": "Replication keeps copies of data on multiple nodes. [1]",
+         "created_at": "2026-01-01T12:00:01Z", "citations": [{
+             "source_id": 1, "passage": "Replication means keeping a copy of the same data on multiple machines.",
+             "page": 42, "page_label": "30", "chapter_title": "Replication",
+             "section_title": None, "chapter_path": ["Replication"],
+         }]},
     ]),
     "422": _response("Invalid request body", {
         "detail": [{"loc": ["body", "text"], "msg": "Field required", "type": "missing"}],

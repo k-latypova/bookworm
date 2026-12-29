@@ -48,6 +48,7 @@ class MessagesService:
             text=db_message.text,
             created_at=db_message.created_at,
             book_id=db_message.book_id,
+            citations=db_message.citations or [],
         )
 
     async def process_new_message(
@@ -62,8 +63,8 @@ class MessagesService:
             counts.result_count = len(history)
         with stage("rag_init"):
             rag = await self.create_rag()
-        response = await rag.query(message.text, message.book_id, history=history)
-        if not response or not response.strip():
+        response = await rag.query_with_citations(message.text, message.book_id, history=history)
+        if not response.text.strip():
             raise ProviderError("anthropic")
 
         db_message = Message(
@@ -74,8 +75,9 @@ class MessagesService:
 
         agent_message = Message(
             book_id=message.book_id,
-            text=response,
+            text=response.text,
             author=MessageAuthor.CHAT.value,
+            citations=[citation.model_dump(mode="json") for citation in response.citations],
         )
         with stage("persistence"):
             saved = await self.repo.add_messages([db_message, agent_message])

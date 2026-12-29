@@ -99,3 +99,10 @@ footer { justify-content: flex-end; margin-top: 1.5rem }
   .outline-heading, .outline-list { padding: .6rem }
   .reader aside.discussion { flex-basis: 55% }
 }
+
+.message-sources { margin-top: .8rem; border-top: 1px solid #405155; padding-top: .6rem }
+.message-sources summary { cursor: pointer }
+.message-source { margin-top: .8rem }
+.source-heading { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem }
+.source-location { color: #bed0bd; font-size: .85rem }
+.message-source blockquote { margin: .5rem 0; padding-left: .8rem; border-left: 2px solid #718761; white-space: pre-wrap }

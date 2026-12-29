@@ -16,6 +16,21 @@ class ConversationMessage(BaseModel):
     text: str
 
 
+class Citation(BaseModel):
+    source_id: int = Field(ge=1)
+    passage: str
+    page: int | None = Field(default=None, ge=1)
+    page_label: str | None = None
+    chapter_title: str | None = None
+    section_title: str | None = None
+    chapter_path: list[str] = Field(default_factory=list)
+
+
+class RAGAnswer(BaseModel):
+    text: str
+    citations: list[Citation] = Field(default_factory=list)
+
+
 class BookResponse(BaseModel):
     """Pydantic model for returning book data after creation"""
     id: int
@@ -55,6 +70,7 @@ class MessageResponse(BaseModel):
     author: MessageAuthor
     book_id: int
     created_at: datetime
+    citations: list[Citation] = Field(default_factory=list)
 
 class PaginatedResponse(BaseModel):
     """Pydantic model to return paginated list"""

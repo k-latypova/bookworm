@@ -1,4 +1,4 @@
-﻿import os
+import os
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock
 
@@ -11,7 +11,7 @@ from sqlalchemy.pool import NullPool
 from src.db.message_repository import MessagesRepository
 from src.db.models import Message
 from src.services.messages_service import MessagesService
-from src.services.models import MessageAuthor, MessageCreateModel
+from src.services.models import MessageAuthor, MessageCreateModel, RAGAnswer
 from src.settings import Settings, get_settings
 
 
@@ -48,7 +48,7 @@ async def test_followup_loads_history_before_rag_and_saves_original_question():
     repo = AsyncMock(spec=MessagesRepository)
     books = AsyncMock()
     rag = AsyncMock()
-    rag.query.return_value = "New answer"
+    rag.query_with_citations.return_value = RAGAnswer(text="New answer")
     repo.get_recent_messages_by_book.return_value = [
         Message(book_id=15, author="user", text="What is attention?"),
         Message(book_id=15, author="chat", text="Attention weights input."),
@@ -70,7 +70,7 @@ async def test_followup_loads_history_before_rag_and_saves_original_question():
     service = MessagesService(repo, books, create_rag, settings)
     question = MessageCreateModel(book_id=15, text="What are its limitations?")
     response = await service.process_new_message(question)
-    args = rag.query.await_args
+    args = rag.query_with_citations.await_args
     assert args.args == (question.text, 15)
     assert [item.text for item in args.kwargs["history"]] == ["What is attention?", "Attention weights input."]
     assert [item.text for item in response] == [question.text, "New answer"]

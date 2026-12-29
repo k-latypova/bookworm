@@ -1,4 +1,4 @@
-﻿import os
+import os
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
@@ -14,7 +14,7 @@ from sqlalchemy.pool import NullPool
 from src.db.message_repository import MessagesRepository
 from src.db.models import Message
 from src.services.messages_service import MessagesService
-from src.services.models import MessageCreateModel
+from src.services.models import MessageCreateModel, RAGAnswer
 from src.settings import get_settings
 
 
@@ -36,7 +36,7 @@ async def test_message_exchange_and_migration():
         await conn.execute(text("SET search_path TO pg_temp"))
         await conn.execute(text("""
             CREATE TEMP TABLE messages (
-                id serial PRIMARY KEY, book_id integer, text varchar(1000) NOT NULL,
+                id serial PRIMARY KEY, book_id integer, text varchar(1000) NOT NULL, citations json,
                 author varchar(50) NOT NULL, created_at timestamptz, updated_at timestamptz,
                 page_num integer, chapter_num integer, highlight_start integer, highlight_end integer
             )
@@ -53,7 +53,7 @@ async def test_message_exchange_and_migration():
             question = MessageCreateModel(book_id=15, text="Глава 1?")
             for size in (1001, 10000):
                 answer = "**Ответ**\n".ljust(size, "я")
-                rag.query.return_value = answer
+                rag.query_with_citations.return_value = RAGAnswer(text=answer)
                 pair = await service.process_new_message(question)
                 assert [m.text for m in pair] == [question.text, answer]
                 assert pair[0].id < pair[1].id
@@ -83,7 +83,7 @@ async def test_exchange_uses_one_commit_and_rolls_back_on_failure():
     session.commit.side_effect = RuntimeError("commit failed")
     repo = MessagesRepository(session)
     rag = AsyncMock()
-    rag.query.return_value = "answer"
+    rag.query_with_citations.return_value = RAGAnswer(text="answer")
     service = MessagesService(repo, AsyncMock(), AsyncMock(return_value=rag))
     with pytest.raises(RuntimeError, match="commit failed"):
         await service.process_new_message(MessageCreateModel(book_id=15, text="question"))

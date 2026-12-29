@@ -81,10 +81,10 @@ async def test_conversation_survives_restart_and_stays_within_book(tmp_path, cap
         after_restart: "Give an example of aurora from chapter 1.",
     }
     answers = {
-        first: "Aurora is a fictional data store.",
-        followup: "Aurora has a single replica.",
-        after_restart: "Aurora can store a small catalog.",
-        other: "Cedar is a fictional tree.",
+        first: "Aurora is a fictional data store. [1]",
+        followup: "Aurora has a single replica. [1]",
+        after_restart: "Aurora can store a small catalog. [1]",
+        other: "Cedar is a fictional tree. [1]",
     }
 
     async def generate(self, prompt, *args, **kwargs):
@@ -116,6 +116,12 @@ async def test_conversation_survives_restart_and_stays_within_book(tmp_path, cap
         response = await client.post("/messages", json={"book_id": book_id, "text": question})
         assert response.status_code == 200, response.text
         pair = response.json()
+        assert pair[0]["citations"] == []
+        assert len(pair[1]["citations"]) == 1
+        citation = pair[1]["citations"][0]
+        assert citation["source_id"] == 1 and citation["page"] == 1
+        assert citation["chapter_title"] == ("Cedar" if question == other else "Aurora")
+        assert ("cedar" if question == other else "aurora") in citation["passage"].lower()
         assert [(m["author"], m["text"], m["book_id"]) for m in pair] == [
             ("user", question, book_id), ("chat", answers[question], book_id)
         ]
@@ -157,6 +163,12 @@ async def test_conversation_survives_restart_and_stays_within_book(tmp_path, cap
         data = response.json()
         assert data["total_items"] == len(expected)
         assert [{key: item[key] for key in ("author", "text")} for item in data["items"]] == expected
+        for item in data["items"]:
+            if item["author"] == "user":
+                assert item["citations"] == []
+            else:
+                assert len(item["citations"]) == 1
+                assert item["citations"][0]["page"] == 1
 
     try:
         async with engine.connect() as conn:

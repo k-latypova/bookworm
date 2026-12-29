@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
 
-type Message = { id: number; text: string; author: 'user' | 'chat'; book_id: number; created_at: string }
+type Citation = {
+  source_id: number; passage: string; page: number | null; page_label: string | null
+  chapter_title: string | null; section_title: string | null; chapter_path: string[]
+}
+type Message = { citations?: Citation[]; id: number; text: string; author: 'user' | 'chat'; book_id: number; created_at: string }
 type MessagePage = { items: Message[]; page: number; pages_num: number }
 const pageSize = 20
 
@@ -23,7 +27,7 @@ function messageError(status: number) {
   }
 }
 
-export default function Discussion({id, close, visible}: {id: number; close: () => void; visible: boolean}) {
+export default function Discussion({id, close, visible, onSourcePage}: {id: number; close: () => void; visible: boolean; onSourcePage: (page: number) => void}) {
   const [items, setItems] = useState<Message[]>([])
   const [oldest, setOldest] = useState(1)
   const [loading, setLoading] = useState(true)
@@ -140,6 +144,22 @@ export default function Discussion({id, close, visible}: {id: number; close: () 
       {items.map(item => <article key={item.id} className={'message ' + item.author}>
         <span className="message-author">{item.author === 'user' ? 'Вы' : 'Помощник'}</span>
         {item.author === 'chat' ? <Markdown skipHtml>{item.text}</Markdown> : <p>{item.text}</p>}
+        {item.author === 'chat' && Boolean(item.citations?.length) && <details className="message-sources">
+          <summary>????????? ({item.citations!.length})</summary>
+          {item.citations!.map(source => <section key={source.source_id} className="message-source">
+            <div className="source-heading">
+              <strong>[{source.source_id}]</strong>
+              {source.page !== null
+                ? <button type="button" onClick={() => onSourcePage(source.page!)}>???????? PDF {source.page}</button>
+                : <span>???????? ?? ???????</span>}
+              {source.page_label && source.page_label !== String(source.page) && <small>? ?????: {source.page_label}</small>}
+            </div>
+            {(source.chapter_title || source.section_title) && <p className="source-location">
+              {[source.chapter_title, source.section_title].filter(Boolean).join(' / ')}
+            </p>}
+            <blockquote>{source.passage}</blockquote>
+          </section>)}
+        </details>}
       </article>)}
       {pending && <p role="status">Помощник обдумывает вопрос…</p>}
     </div>

@@ -118,6 +118,9 @@ def test_upload_and_questions_share_resources(resources):
     with patch.object(rag.LangchainRAGService, "load_document", return_value=docs):
         assert client.post("/books/upload", files={"file": ("sample.html", b"sample")}).status_code == 200
     for book_id in (15, 16):
+        matching = [Document(page_content="sample", metadata={"book_id": book_id})]
+        store.as_retriever.return_value.ainvoke.return_value = matching
+        reranker.return_value.acompress_documents.return_value = matching
         response = client.post("/messages", json={"book_id": book_id, "text": "Question?"})
         assert response.status_code == 200
         assert store.as_retriever.call_args.kwargs["search_kwargs"]["filter"] == {"book_id": book_id}
