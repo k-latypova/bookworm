@@ -14,3 +14,6 @@ anthropic==0.111.0
 httpx
 langchain-anthropic==1.4.6
 neo4j
+beautifulsoup4
+defusedxml
+pymupdf

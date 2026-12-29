@@ -1,15 +1,24 @@
 from typing import Optional
+import logging
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel
 from fastapi.responses import FileResponse
+from src.controllers.upload_contract import UPLOAD_DESCRIPTION, UPLOAD_RESPONSES
+from src.controllers.upload_reader import read_upload
+from src.services.upload_policy import validate_filename, validate_upload_input
+from src.settings import Settings, get_settings
 
 from src.dependencies import get_book_service
-from src.errors import BookAssistantError, BookNotFoundError
+from src.errors import (
+    BookNotFoundError, InvalidUploadError,
+    UnsupportedUploadError, UploadTooLargeError, UnreadableUploadError,
+)
 from src.services.books_service import BookService
 from src.services.models import BookListQuery, BookResponse, BooksListResponse, BookUploadResponse
 
 router = APIRouter(prefix="/books", tags=["books"])
+logger = logging.getLogger(__name__)
 
 
 class BookUpdateRequest(BaseModel):
@@ -23,24 +32,35 @@ class BookUpdateRequest(BaseModel):
     page_count: Optional[int] = None
 
 
-@router.post("/upload", response_model=BookUploadResponse)
+@router.post(
+    "/upload",
+    response_model=BookUploadResponse,
+    description=UPLOAD_DESCRIPTION,
+    responses=UPLOAD_RESPONSES,
+)
 async def upload_book(
     file: UploadFile = File(...),
     book_service: BookService = Depends(get_book_service),
+    settings: Settings = Depends(get_settings),
 ):
-    if not file.filename:
-        raise HTTPException(status_code=400, detail="Filename is required")
-
-    content = await file.read()
-    if not content:
-        raise HTTPException(status_code=400, detail="Uploaded file is empty")
-
     try:
-        return await book_service.add_book(file.filename, content)
-    except ValueError as exc:
+        validate_filename(file.filename)
+        content = await read_upload(file, settings.max_upload_bytes)
+        validate_upload_input(file.filename, content, settings.max_upload_bytes)
+        return await book_service.add_book(file.filename, content, media_type=file.content_type)
+    except UnreadableUploadError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except UploadTooLargeError as exc:
+        raise HTTPException(status_code=413, detail=str(exc)) from exc
+    except UnsupportedUploadError as exc:
+        raise HTTPException(status_code=415, detail=str(exc)) from exc
+    except InvalidUploadError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except BookAssistantError as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.error("Book upload failed error_type=%s", type(exc).__name__)
+        raise HTTPException(status_code=500, detail="Unable to save the uploaded book.") from exc
+    finally:
+        await file.close()
 
 
 @router.get("/{book_id}", response_model=BookResponse)

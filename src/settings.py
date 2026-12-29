@@ -5,6 +5,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     app_name: str = "BookWorm"
     files_path: str = "./books"
+    max_upload_bytes: int = Field(100 * 1024 * 1024, gt=0)
+    max_docx_expanded_bytes: int = Field(200 * 1024 * 1024, gt=0)
     database_url: str = "postgresql+psycopg://postgres:postgres@localhost:5432/bookai"
     vector_store_path: str = "./vec_storage"
     chroma_host: str | None = None

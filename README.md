@@ -217,6 +217,7 @@ All settings are managed via `src/settings.py` and can be overridden through env
 | `CHAT_HISTORY_MAX_MESSAGES` | `8` | Latest messages included in conversation context. Zero disables history |
 | `CHAT_HISTORY_MAX_CHARS_PER_MESSAGE` | `2000` | Maximum characters per history message |
 | `APP_NAME` | `BookWorm` | Application name shown in API docs |
+| `MAX_UPLOAD_BYTES` | `104857600` | Maximum file bytes read by the upload endpoint (100 MiB) |
 | `FILES_PATH` | `./books` | Directory where uploaded PDFs are stored |
 | `DATABASE_URL` | `postgresql+psycopg://...` | PostgreSQL connection string |
 | `VECTOR_STORE_PATH` | `./vector_storage` | ChromaDB persistence directory |
@@ -254,3 +255,17 @@ alembic revision --autogenerate -m "describe your change"
 # Check current migration status
 alembic current
 ```
+
+
+### Upload size and filename rules
+
+Uploads are limited to 100 MiB by default. Set MAX_UPLOAD_BYTES in .env to change the positive byte limit. Files exactly at the limit are accepted. Oversized files return HTTP 413, unsafe or empty filenames return HTTP 400, and unsupported extensions return HTTP 415. Supported extensions are PDF, DOCX and HTML, case-insensitively.
+
+Names containing paths, control characters, Windows reserved device names, trailing spaces or dots are rejected. Valid Unicode names and spaces are preserved with a generated UUID prefix and lowercase extension. File paths must remain inside FILES_PATH.
+
+The limit bounds application reads after multipart parsing. FastAPI may already have spooled the request before the route executes. A server or proxy request-body limit must account for multipart overhead separately. Content and declared media type are checked before saving. Generic or omitted MIME types are accepted only when document validation succeeds. Unreadable or password-protected documents return HTTP 422.
+
+
+PDF validation uses PyMuPDF and pypdf and accepts documents without an outline. DOCX validation checks the Word archive and extracts paragraphs using defusedxml. MAX_DOCX_EXPANDED_BYTES limits expanded archive content to 200 MiB by default. HTML parsing uses Beautiful Soup locally, discards scripts and styles, and does not fetch external resources. Uppercase file extensions are accepted.
+
+Validation checks document readability. Scanned PDFs and documents with little extractable text can still require OCR or further indexing support.

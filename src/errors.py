@@ -4,6 +4,22 @@ class BookAssistantError(Exception):
 class BookNotFoundError(BookAssistantError):
     pass
 
+
+class InvalidUploadError(BookAssistantError):
+    pass
+
+
+class UploadTooLargeError(InvalidUploadError):
+    pass
+
+
+class UnsupportedUploadError(InvalidUploadError):
+    pass
+
+
+class UnreadableUploadError(InvalidUploadError):
+    pass
+
 class NoBookContextError(BookAssistantError):
     pass
 

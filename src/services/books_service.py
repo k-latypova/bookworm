@@ -1,8 +1,9 @@
 import logging
-import os
+import asyncio
 import uuid
 from collections.abc import Awaitable, Callable
 from pathlib import Path
+from io import BytesIO
 
 import pypdf
 
@@ -12,6 +13,9 @@ from src.errors import BookNotFoundError
 from src.services.models import BookResponse, BookListQuery, BooksListResponse, BookUploadResponse
 from src.agents.langchain_rag_service import LangchainRAGService
 from src.settings import Settings
+from src.errors import InvalidUploadError
+from src.services.upload_policy import validate_upload_input
+from src.services.document_validation import validate_document
 
 logger = logging.getLogger(__name__)
 
@@ -58,7 +62,7 @@ class BookService:
 
     def _extract_pdf_metadata(self, file_location: str, book: Book) -> None:
         try:
-            pdf_reader = pypdf.PdfReader(file_location)
+            pdf_reader = pypdf.PdfReader(BytesIO(Path(file_location).read_bytes()))
             metadata = pdf_reader.metadata
             book.page_count = len(pdf_reader.pages)
 
@@ -78,18 +82,21 @@ class BookService:
                         book.publication_year = int(creation_date[2:6])
                     except ValueError:
                         pass
-        except Exception:
-            logger.exception("Failed to extract PDF metadata from %s", file_location)
+        except Exception as exc:
+            logger.warning("PDF metadata extraction failed error_type=%s", type(exc).__name__)
 
-    async def add_book(self, filename: str, content: bytes) -> BookUploadResponse:
-        if not filename or not filename.strip():
-            raise ValueError("Filename must not be empty")
-
-        os.makedirs(self.settings.files_path, exist_ok=True)
-        file_location = os.path.join(
-            self.settings.files_path,
-            f"{uuid.uuid4()}_{filename}",
+    async def add_book(self, filename: str, content: bytes, media_type: str | None = None) -> BookUploadResponse:
+        extension = validate_upload_input(filename, content, self.settings.max_upload_bytes)
+        await asyncio.to_thread(
+            validate_document, content, extension, media_type, self.settings.max_docx_expanded_bytes
         )
+        root = Path(self.settings.files_path).resolve()
+        stored_name = f"{uuid.uuid4()}_{Path(filename).stem}{extension}"
+        path = (root / stored_name).resolve()
+        if not path.is_relative_to(root) or len(str(path)) > 512:
+            raise InvalidUploadError("Upload storage path exceeds the supported bounds.")
+        file_location = str(path)
+        root.mkdir(parents=True, exist_ok=True)
 
         with open(file_location, "wb") as f:
             f.write(content)
@@ -101,7 +108,7 @@ class BookService:
         )
 
         if filename.lower().endswith(".pdf"):
-            self._extract_pdf_metadata(file_location, book)
+            await asyncio.to_thread(self._extract_pdf_metadata, file_location, book)
 
         db_book = await self.repo.add_book(book)
 
@@ -114,11 +121,11 @@ class BookService:
                     book_id=db_book.id,
                 )
                 indexed = True
-            except Exception:
-                logger.exception(
-                    "RAG indexing failed for book id=%s path=%s",
+            except Exception as exc:
+                logger.error(
+                    "RAG indexing failed book_id=%s error_type=%s",
                     db_book.id,
-                    db_book.file_location,
+                    type(exc).__name__,
                 )
 
         book_response =  self._to_response(db_book)

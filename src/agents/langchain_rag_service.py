@@ -12,7 +12,11 @@ import cohere
 import httpx
 from chromadb.errors import ChromaError
 from cohere.core.api_error import ApiError
-from langchain_community.document_loaders import PyPDFLoader, Docx2txtLoader, UnstructuredHTMLLoader
+from langchain_community.document_loaders import PyPDFLoader
+from langchain_core.documents import Document
+from pathlib import Path
+from src.services.upload_policy import canonical_extension
+from src.services.document_validation import docx_text, html_text
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_anthropic import ChatAnthropic
 from langchain_cohere import CohereRerank
@@ -232,7 +236,8 @@ class LangchainRAGService:
         await self.vector_store.aadd_documents(chunks, embedding=self.embedding_model)
 
     async def load_document(self, file_path: str):
-        if file_path.endswith(".pdf"):
+        extension = canonical_extension(file_path)
+        if extension == ".pdf":
             chapter_loader = PDFDocumentLoader(
                 chunk_size=self.config.CHUNK_SIZE,
                 chunk_overlap=self.config.CHUNK_OVERLAP,
@@ -270,14 +275,18 @@ class LangchainRAGService:
                 chunk.page_content = self._build_embedding_text(raw_text, chapter_title, section_title)
                 chunks.append(chunk)
             return chunks
-        elif file_path.endswith(".docx"):
-            loader = Docx2txtLoader(file_path)
-        elif file_path.endswith(".html"):
-            loader = UnstructuredHTMLLoader(file_path)
+        elif extension in {".docx", ".html"}:
+            def read_text():
+                content = Path(file_path).read_bytes()
+                return (
+                    docx_text(content, self.settings.max_docx_expanded_bytes)
+                    if extension == ".docx" else html_text(content)
+                )
+            text = await asyncio.to_thread(read_text)
         else:
             raise ValueError("Unsupported file type")
 
-        documents = await loader.aload()
+        documents = [Document(page_content=text, metadata={"source": file_path})]
         chunks = self.text_splitter.split_documents(documents)
         return chunks
 
